@@ -165,8 +165,12 @@ pub struct Cli {
 
     /// When showing file information for a symbolic link,
     /// show information for the file the link references rather than for the link itself
-    #[arg(short = 'L', long)]
+    #[arg(short = 'L', long, overrides_with = "dereference_command_line")]
     pub dereference: bool,
+
+    /// Follow symbolic links given on the command line
+    #[arg(short = 'H', long)]
+    pub dereference_command_line: bool,
 
     /// Print security context (label) of each file
     #[arg(short = 'Z', long)]

@@ -29,6 +29,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `--classic`
 : Enable classic mode (no colours or icons)
 
+`-H`, `--dereference-command-line`
+: Follow symbolic links given on the command line. Keep links found inside directories as links.
+
 `-L`, `--dereference`
 : When showing file information for a symbolic link, show information for the file the link references rather than for the link itself
 
