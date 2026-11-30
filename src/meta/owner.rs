@@ -67,6 +67,10 @@ impl Owner {
     #[allow(unused_variables)]
     pub fn render_user(&self, colors: &Colors, cache: &Cache, flags: &Flags) -> ColoredString {
         #[cfg(unix)]
+        if flags.numeric_uid_gid {
+            return colors.colorize(self.user.to_string(), &Elem::User);
+        }
+        #[cfg(unix)]
         let user = &match cache.users.get_user_by_uid(self.user) {
             Some(user) => user.name().to_string_lossy().to_string(),
             None => self.user.to_string(),
@@ -87,6 +91,10 @@ impl Owner {
     // allow unused variables because cache is used in unix, maybe we can cache for windows in the future
     #[allow(unused_variables)]
     pub fn render_group(&self, colors: &Colors, cache: &Cache, flags: &Flags) -> ColoredString {
+        #[cfg(unix)]
+        if flags.numeric_uid_gid {
+            return colors.colorize(self.group.to_string(), &Elem::Group);
+        }
         #[cfg(unix)]
         let group = &match cache.groups.get_group_by_gid(self.group) {
             Some(group) => group.name().to_string_lossy().to_string(),

@@ -62,6 +62,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-l`, `--long`
 : Display extended file metadata as a table
 
+`-n`, `--numeric-uid-gid`, `--numeric`
+: Display a long listing with numeric user and group IDs on Unix
+
 `--no-symlink`
 : Do not display symlink target
 

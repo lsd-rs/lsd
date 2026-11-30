@@ -34,7 +34,13 @@ pub struct Cli {
 
     /// Display extended file metadata as a table
     #[arg(short, long)]
+    #[cfg_attr(unix, arg(default_value_if("numeric_uid_gid", "true", "true")))]
     pub long: bool,
+
+    /// Display extended file metadata with numeric user and group IDs
+    #[cfg(unix)]
+    #[arg(short = 'n', long, visible_alias = "numeric")]
+    pub numeric_uid_gid: bool,
 
     /// Ignore the configuration file
     #[arg(long)]
