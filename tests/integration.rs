@@ -802,6 +802,75 @@ fn test_date_custom_format_supports_padding() {
         );
 }
 
+/// `date +%X` in the POSIX C locale is 24-hour (`17:18:32`). A custom `--date`
+/// format must follow that, not the en_US 12-hour form (`05:18:32 PM`).
+#[cfg(unix)]
+#[test]
+fn test_date_percent_x_c_locale_is_24_hour() {
+    assert_percent_x_contains(&["LC_ALL=C"], "2023-10-15 17:18:32");
+}
+
+/// `LC_TIME` selects the time locale even when `LANG`/`LC_CTYPE` stay `en_US`.
+#[cfg(unix)]
+#[test]
+fn test_date_percent_x_honors_lc_time() {
+    assert_percent_x_contains(
+        &[
+            "LC_ALL=",
+            "LANG=en_US.UTF-8",
+            "LC_CTYPE=en_US.UTF-8",
+            "LC_TIME=C",
+        ],
+        "2023-10-15 17:18:32",
+    );
+}
+
+#[cfg(unix)]
+fn assert_percent_x_contains(env: &[&str], expected: &str) {
+    let dir = tempdir();
+    let file = dir.child("sample");
+    file.touch().unwrap();
+    let status = std::process::Command::new("touch")
+        .args(["-t", "202310151718.32"])
+        .arg(file.path())
+        .status()
+        .expect("touch");
+    assert!(status.success(), "touch failed to set mtime");
+
+    let mut command = cmd();
+    command.env_remove("LC_ALL");
+    command.env_remove("LC_TIME");
+    command.env_remove("LC_CTYPE");
+    command.env_remove("LANG");
+    for assignment in env {
+        match assignment.split_once('=') {
+            Some((key, "")) => {
+                command.env_remove(key);
+            }
+            Some((key, value)) => {
+                command.env(key, value);
+            }
+            None => panic!("expected KEY=VALUE, got {assignment}"),
+        }
+    }
+
+    command
+        .args([
+            "-l",
+            "--icon",
+            "never",
+            "--color",
+            "never",
+            "--date",
+            "+%Y-%m-%d %X",
+            "--ignore-config",
+        ])
+        .arg(file.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(expected));
+}
+
 #[test]
 fn test_all_directory() {
     let dir = tempdir();
