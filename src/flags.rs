@@ -62,6 +62,7 @@ pub struct Flags {
     pub date: DateFlag,
     pub dereference: Dereference,
     pub display: Display,
+    pub system_protected: bool,
     pub display_indicators: Indicators,
     pub icons: Icons,
     pub ignore_globs: IgnoreGlobs,
@@ -87,12 +88,15 @@ impl Flags {
     /// This can return an [Error], when either the building of the ignore globs or the parsing of
     /// the recursion depth parameter fails.
     pub fn configure_from(cli: &Cli, config: &Config) -> Result<Self, Error> {
+        let display = Display::configure_from(cli, config);
+        let system_protected = cli.system_protected || display == Display::SystemProtected;
         Ok(Self {
             blocks: Blocks::configure_from(cli, config),
             color: Color::configure_from(cli, config),
             date: DateFlag::configure_from(cli, config),
             dereference: Dereference::configure_from(cli, config),
-            display: Display::configure_from(cli, config),
+            display,
+            system_protected,
             layout: Layout::configure_from(cli, config),
             size: SizeFlag::configure_from(cli, config),
             permission: PermissionFlag::configure_from(cli, config),
@@ -155,5 +159,108 @@ where
     /// The method to implement the value fetching from environment variables.
     fn from_environment() -> Option<T> {
         None
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use clap::Parser;
+
+    use super::{Display, Flags};
+    use crate::app::Cli;
+    use crate::config_file::Config;
+
+    #[test]
+    fn test_configure_system_protected_only() {
+        let cli = Cli::try_parse_from(["lsd", "--system-protected"]).unwrap();
+        let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+        #[cfg(windows)]
+        assert_eq!(Display::SystemProtected, flags.display);
+        #[cfg(not(windows))]
+        assert_eq!(Display::All, flags.display);
+        assert!(flags.system_protected);
+    }
+
+    #[test]
+    fn test_configure_system_protected_with_all() {
+        for argv in [
+            ["lsd", "--system-protected", "-a"],
+            ["lsd", "-a", "--system-protected"],
+        ] {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+            assert_eq!(Display::All, flags.display);
+            assert!(flags.system_protected);
+        }
+    }
+
+    #[test]
+    fn test_configure_system_protected_with_almost_all() {
+        for argv in [
+            ["lsd", "--system-protected", "-A"],
+            ["lsd", "-A", "--system-protected"],
+        ] {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+            assert_eq!(Display::AlmostAll, flags.display);
+            assert!(flags.system_protected);
+        }
+    }
+
+    #[test]
+    fn test_configure_system_protected_with_all_and_almost_all_override() {
+        let cli_a_wins = Cli::try_parse_from(["lsd", "-A", "-a", "--system-protected"]).unwrap();
+        let flags_a_wins = Flags::configure_from(&cli_a_wins, &Config::with_none()).unwrap();
+        assert_eq!(Display::All, flags_a_wins.display);
+        assert!(flags_a_wins.system_protected);
+
+        let cli_cap_a_wins =
+            Cli::try_parse_from(["lsd", "-a", "-A", "--system-protected"]).unwrap();
+        let flags_cap_a_wins =
+            Flags::configure_from(&cli_cap_a_wins, &Config::with_none()).unwrap();
+        assert_eq!(Display::AlmostAll, flags_cap_a_wins.display);
+        assert!(flags_cap_a_wins.system_protected);
+    }
+
+    #[test]
+    fn test_configure_system_protected_with_directory_only() {
+        let cli = Cli::try_parse_from(["lsd", "-d", "--system-protected"]).unwrap();
+        let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+        assert_eq!(Display::DirectoryOnly, flags.display);
+        assert!(flags.system_protected);
+    }
+
+    #[test]
+    fn test_configure_all_and_almost_all_without_system_protected() {
+        let cli_all = Cli::try_parse_from(["lsd", "-a"]).unwrap();
+        let flags_all = Flags::configure_from(&cli_all, &Config::with_none()).unwrap();
+        assert_eq!(Display::All, flags_all.display);
+        assert!(!flags_all.system_protected);
+
+        let cli_almost = Cli::try_parse_from(["lsd", "-A"]).unwrap();
+        let flags_almost = Flags::configure_from(&cli_almost, &Config::with_none()).unwrap();
+        assert_eq!(Display::AlmostAll, flags_almost.display);
+        assert!(!flags_almost.system_protected);
+    }
+
+    #[test]
+    fn test_configure_config_system_protected_and_cli_override() {
+        let mut config = Config::with_none();
+        config.display = Some(Display::SystemProtected);
+
+        let cli_default = Cli::try_parse_from(["lsd"]).unwrap();
+        let flags_default = Flags::configure_from(&cli_default, &config).unwrap();
+        assert_eq!(Display::SystemProtected, flags_default.display);
+        assert!(flags_default.system_protected);
+
+        let cli_almost = Cli::try_parse_from(["lsd", "-A"]).unwrap();
+        let flags_almost = Flags::configure_from(&cli_almost, &config).unwrap();
+        assert_eq!(Display::AlmostAll, flags_almost.display);
+        assert!(!flags_almost.system_protected);
+
+        let cli_almost_sys = Cli::try_parse_from(["lsd", "-A", "--system-protected"]).unwrap();
+        let flags_almost_sys = Flags::configure_from(&cli_almost_sys, &config).unwrap();
+        assert_eq!(Display::AlmostAll, flags_almost_sys.display);
+        assert!(flags_almost_sys.system_protected);
     }
 }
