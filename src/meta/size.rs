@@ -45,13 +45,22 @@ impl Size {
             return Unit::Byte;
         }
 
+        // Use the next unit up when rounding would show 1024 of the current
+        // one, e.g. 1048535 bytes is 1.0 MB rather than 1024 KB.
+        let fits = |unit_size: u64| self.scaled_value(unit_size) != "1024";
+
         match self.bytes {
             b if b < KB => Unit::Byte,
-            b if b < MB => Unit::Kilo,
-            b if b < GB => Unit::Mega,
-            b if b < TB => Unit::Giga,
+            b if b < MB && fits(KB) => Unit::Kilo,
+            b if b < GB && fits(MB) => Unit::Mega,
+            b if b < TB && fits(GB) => Unit::Giga,
             _ => Unit::Tera,
         }
+    }
+
+    /// The value shown for this size in the given unit, e.g. "4.0" or "420".
+    fn scaled_value(&self, unit_size: u64) -> String {
+        self.format_size(((self.bytes as f64 / unit_size as f64) * 10.0).round() / 10.0)
     }
 
     pub fn render(
@@ -111,10 +120,10 @@ impl Size {
 
         match unit {
             Unit::Byte => self.bytes.to_string(),
-            Unit::Kilo => self.format_size(((self.bytes as f64 / KB as f64) * 10.0).round() / 10.0),
-            Unit::Mega => self.format_size(((self.bytes as f64 / MB as f64) * 10.0).round() / 10.0),
-            Unit::Giga => self.format_size(((self.bytes as f64 / GB as f64) * 10.0).round() / 10.0),
-            Unit::Tera => self.format_size(((self.bytes as f64 / TB as f64) * 10.0).round() / 10.0),
+            Unit::Kilo => self.scaled_value(KB),
+            Unit::Mega => self.scaled_value(MB),
+            Unit::Giga => self.scaled_value(GB),
+            Unit::Tera => self.scaled_value(TB),
         }
     }
 
@@ -297,6 +306,34 @@ mod test {
         assert_eq!(size.unit_string(&flags), "TB");
         flags.size = SizeFlag::Short;
         assert_eq!(size.unit_string(&flags), "T");
+    }
+
+    #[test]
+    fn render_rounding_up_to_next_unit() {
+        let flags = Flags::default();
+
+        // 1023.96 kilobytes would round to "1024 KB"
+        let size = Size::new(MB - 41);
+        assert_eq!(size.value_string(&flags), "1.0");
+        assert_eq!(size.unit_string(&flags), "MB");
+
+        // 1023.5 kilobytes is also shown as 1024 once the decimal is dropped
+        let size = Size::new(MB - KB / 2);
+        assert_eq!(size.value_string(&flags), "1.0");
+        assert_eq!(size.unit_string(&flags), "MB");
+
+        // 1023.4 kilobytes still fits in kilobytes
+        let size = Size::new(1023 * KB + 410);
+        assert_eq!(size.value_string(&flags), "1023");
+        assert_eq!(size.unit_string(&flags), "KB");
+
+        let size = Size::new(GB - 1);
+        assert_eq!(size.value_string(&flags), "1.0");
+        assert_eq!(size.unit_string(&flags), "GB");
+
+        let size = Size::new(TB - 1);
+        assert_eq!(size.value_string(&flags), "1.0");
+        assert_eq!(size.unit_string(&flags), "TB");
     }
 
     #[test]
