@@ -56,6 +56,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-F`, `--classify`
 : Append indicator (one of \*/=>@|) at the end of the file names
 
+`-p`, `--slash`
+: Append / indicator to directories
+
 `-i`, `--inode`
 : Display the index number of each file
 

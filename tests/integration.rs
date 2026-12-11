@@ -74,6 +74,19 @@ fn test_list_populated_directory() {
 }
 
 #[test]
+fn test_list_directory_with_slash_indicator() {
+    let dir = tempdir();
+    dir.child("adir").create_dir_all().unwrap();
+    dir.child("bfile").touch().unwrap();
+    cmd()
+        .arg("--ignore-config")
+        .arg("-p")
+        .arg(dir.path())
+        .assert()
+        .stdout(predicate::str::is_match("adir/\nbfile\n$").unwrap());
+}
+
+#[test]
 fn test_list_almost_all_populated_directory() {
     let dir = tempdir();
     dir.child("one").touch().unwrap();

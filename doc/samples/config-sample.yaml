@@ -72,6 +72,11 @@ icons:
 # Possible values: false, true
 indicators: false
 
+# == Slash ==
+# Whether to append a slash to directory names.
+# Possible values: false, true
+slash: false
+
 # == Layout ==
 # Which layout to use. "oneline" might be a bit confusing here and should be
 # called "one-per-line". It might be changed in the future.
