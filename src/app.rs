@@ -32,6 +32,10 @@ pub struct Cli {
     #[arg(short = 'F', long = "classify")]
     pub indicators: bool,
 
+    /// Append / indicator to directories
+    #[arg(short = 'p', long)]
+    pub slash: bool,
+
     /// Display extended file metadata as a table
     #[arg(short, long)]
     pub long: bool,
