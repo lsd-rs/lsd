@@ -232,6 +232,20 @@ fn test_allocated_size() {
         .stdout(format!("sparse {sparse_blocks} 1.0 MB\n"));
 }
 
+#[cfg(windows)]
+#[test]
+fn test_allocated_size_unavailable() {
+    let dir = tempdir();
+    dir.child("file").touch().unwrap();
+
+    cmd()
+        .args(["--ignore-config", "-s"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout("- file\n");
+}
+
 #[cfg(unix)]
 #[test]
 fn test_list_broken_link_ok() {

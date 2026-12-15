@@ -386,7 +386,7 @@ fn get_output(
                     Some(padding_rules[block])
                 };
                 block_vec.push(match size_for_block(meta, *block) {
-                    Some(size) if *block == Block::AllocatedSize => {
+                    Some(size) if *block == Block::AllocatedSize && !flags.human_readable => {
                         size.render_blocks(colors, pad.unwrap_or_default())
                     }
                     Some(size) => size.render(colors, flags, pad),
@@ -477,7 +477,9 @@ fn detect_size_lengths(metas: &[Meta], flags: &Flags, block: Block) -> usize {
 
     for meta in metas {
         let value_len = match size_for_block(meta, block) {
-            Some(size) if block == Block::AllocatedSize => size.blocks().to_string().len(),
+            Some(size) if block == Block::AllocatedSize && !flags.human_readable => {
+                size.blocks().to_string().len()
+            }
             Some(size) => size.value_string(flags).len(),
             None => 0,
         };
@@ -844,6 +846,30 @@ mod tests {
         );
 
         assert!(output.ends_with("└── two\n"));
+    }
+
+    #[test]
+    fn test_allocated_size_units() {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let file = dir.child("file");
+        file.touch().unwrap();
+        let mut meta = Meta::from_path(file.path(), false, PermissionFlag::Rwx).unwrap();
+        // Three 512-byte sectors round up to two display blocks, but only occupy 1.5 KiB.
+        meta.allocated_size = Some(Size::new(1536));
+        let metas = [meta];
+
+        for (option, expected) in [("-s", "2 0 B\n"), ("-sh", "1.5 KB 0 B\n")] {
+            let cli = Cli::try_parse_from(["lsd", option, "--blocks", "size"]).unwrap();
+            let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+            let output = grid(
+                &metas,
+                &flags,
+                &Colors::new(color::ThemeOption::NoColor),
+                &Icons::new(false, IconOption::Never, FlagTheme::Fancy, " ".to_string()),
+                &GitTheme::new(),
+            );
+            assert_eq!(output, expected);
+        }
     }
 
     #[test]

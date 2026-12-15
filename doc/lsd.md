@@ -45,7 +45,8 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Prints help information
 
 `-h`, `--human-readable`
-: For ls compatibility purposes ONLY, currently set by default
+: Format allocated space using the same units as the size column.
+  Logical file sizes already use human-readable units by default.
 
 `--ignore-config`
 : Ignore the configuration file
@@ -79,7 +80,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `-s`, `--allocated-size`
 : Display the disk space allocated to each file in 1 KiB blocks, rounded up.
-  Use `-ls` to see both allocated space and logical file size.
+  Use `-sh` for human-readable units or `-ls` to see both allocated space and logical file size.
   On Windows, the allocated size is shown as `-`.
 
 `-S`, `--sizesort`

@@ -56,9 +56,9 @@ pub struct Cli {
     #[arg(short = 'R', long, conflicts_with = "tree")]
     pub recursive: bool,
 
-    /// For ls compatibility purposes ONLY, currently set by default
+    /// Use human-readable units for allocated space (already the default for file sizes)
     #[arg(short, long)]
-    human_readable: bool,
+    pub(crate) human_readable: bool,
 
     /// Recurse into directories and present the result as a tree
     #[arg(long)]
