@@ -15,6 +15,10 @@ use std::process::exit;
 include!("src/app.rs");
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/app.rs");
+    println!("cargo:rerun-if-env-changed=SHELL_COMPLETIONS_DIR");
+
     let outdir = std::env::var_os("SHELL_COMPLETIONS_DIR")
         .or_else(|| std::env::var_os("OUT_DIR"))
         .unwrap_or_else(|| exit(0));
