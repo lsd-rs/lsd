@@ -80,6 +80,10 @@ pub struct Cli {
     #[arg(long, value_name = "MODE", value_parser = ["default", "short", "bytes"])]
     pub size: Option<String>,
 
+    /// Display the allocated size of each file in 1 KiB blocks
+    #[arg(short = 's', long)]
+    pub allocated_size: bool,
+
     /// Display the total size of directories
     #[arg(long)]
     pub total_size: bool,
@@ -137,7 +141,7 @@ pub struct Cli {
     #[arg(
     long,
     value_delimiter = ',',
-    value_parser = ["permission", "user", "group", "context", "size", "date", "name", "inode", "links", "git"],
+    value_parser = ["permission", "user", "group", "context", "size", "allocated_size", "date", "name", "inode", "links", "git"],
     )]
     pub blocks: Vec<String>,
 

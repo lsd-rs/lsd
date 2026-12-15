@@ -77,6 +77,11 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-r`, `--reverse`
 : Reverse the order of the sort
 
+`-s`, `--allocated-size`
+: Display the disk space allocated to each file in 1 KiB blocks, rounded up.
+  Use `-ls` to see both allocated space and logical file size.
+  On Windows, the allocated size is shown as `-`.
+
 `-S`, `--sizesort`
 : Sort by size
 
@@ -99,7 +104,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Natural sort of (version) numbers within text
 
 `--blocks <blocks>...`
-: Specify the blocks that will be displayed and in what order [possible values: permission, user, group, size, date, name, inode, git]
+: Specify the blocks that will be displayed and in what order [possible values: permission, user, group, context, size, allocated_size, date, name, inode, links, git]
 
 `--color <color>...`
 : When to use terminal colours [default: auto]  [possible values: always, auto, never]

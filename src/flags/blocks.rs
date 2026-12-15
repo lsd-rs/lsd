@@ -28,21 +28,10 @@ impl Blocks {
         ])
     }
 
-    /// Checks whether `self` already contains a [Block] of variant [INode](Block::INode).
-    fn contains_inode(&self) -> bool {
-        self.0.contains(&Block::INode)
-    }
-
-    /// Prepends a [Block] of variant [INode](Block::INode) to `self`.
-    fn prepend_inode(&mut self) {
-        self.0.insert(0, Block::INode);
-    }
-
-    /// Prepends a [Block] of variant [INode](Block::INode), if `self` does not already contain a
-    /// Block of that variant.
-    fn optional_prepend_inode(&mut self) {
-        if !self.contains_inode() {
-            self.prepend_inode()
+    /// Keep an explicitly selected column in its requested position.
+    fn prepend_if_missing(&mut self, block: Block) {
+        if !self.0.contains(&block) {
+            self.0.insert(0, block);
         }
     }
 
@@ -98,9 +87,7 @@ impl Configurable<Self> for Blocks {
     /// - [from_config](Blocks::from_config)
     /// - [long](Blocks::long)
     ///
-    /// No matter if the "long" argument was passed, if the "inode" argument is passed and the
-    /// `Blocks` does not contain a [Block] of variant [INode](Block::INode) yet, one is prepended
-    /// to the returned value.
+    /// Both short and long listings support additional columns selected by flags.
     fn configure_from(cli: &Cli, config: &Config) -> Self {
         let mut blocks = if cli.long {
             Self::long()
@@ -121,8 +108,11 @@ impl Configurable<Self> for Blocks {
         if cli.context {
             blocks.optional_insert_context();
         }
+        if cli.allocated_size {
+            blocks.prepend_if_missing(Block::AllocatedSize);
+        }
         if cli.inode {
-            blocks.optional_prepend_inode();
+            blocks.prepend_if_missing(Block::INode);
         }
 
         if !cfg!(feature = "no-git") && cli.git && cli.long {
@@ -189,6 +179,7 @@ pub enum Block {
     Group,
     Context,
     Size,
+    AllocatedSize,
     SizeValue,
     Date,
     Name,
@@ -207,6 +198,7 @@ impl Block {
             Block::Group => "Group",
             Block::Context => "Context",
             Block::Size => "Size",
+            Block::AllocatedSize => "Allocated",
             Block::SizeValue => "SizeValue",
             Block::Date => "Date Modified",
             Block::Name => "Name",
@@ -225,6 +217,7 @@ impl TryFrom<&str> for Block {
             "group" => Ok(Self::Group),
             "context" => Ok(Self::Context),
             "size" => Ok(Self::Size),
+            "allocated_size" => Ok(Self::AllocatedSize),
             "size_value" => Ok(Self::SizeValue),
             "date" => Ok(Self::Date),
             "name" => Ok(Self::Name),
@@ -300,6 +293,15 @@ mod test_blocks {
         let result = Blocks::configure_from(&cli, &Config::with_none());
 
         assert_eq!(result, target);
+    }
+
+    #[test]
+    fn test_allocated_size_with_inode_and_long() {
+        let cli = Cli::try_parse_from(["lsd", "-li", "--allocated-size"]).unwrap();
+        let blocks = Blocks::configure_from(&cli, &Config::with_none());
+
+        assert_eq!(&blocks.0[..2], &[Block::INode, Block::AllocatedSize]);
+        assert_eq!(blocks.0[2..], Blocks::long().0);
     }
 
     #[test]

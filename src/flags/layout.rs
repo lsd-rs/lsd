@@ -21,15 +21,17 @@ pub enum Layout {
 impl Configurable<Layout> for Layout {
     /// Get a potential `Layout` variant from [Cli].
     ///
-    /// If any of the "tree", "long" or "oneline" arguments is passed, this returns the
-    /// corresponding `Layout` variant in a [Some]. Otherwise if the number of passed "blocks"
-    /// arguments is greater than 1, this also returns the [OneLine](Layout::OneLine) variant.
-    /// Finally if neither of them is passed, this returns [None].
+    /// Keep the tree layout when requested. Otherwise, use one line per entry
+    /// when displaying multiple columns so each column stays with its file.
     fn from_cli(cli: &Cli) -> Option<Self> {
         if cli.tree {
             Some(Self::Tree)
-        } else if cli.long || cli.oneline || cli.inode || cli.context || cli.blocks.len() > 1
-        // TODO: handle this differently
+        } else if cli.long
+            || cli.oneline
+            || cli.inode
+            || cli.allocated_size
+            || cli.context
+            || cli.blocks.len() > 1
         {
             Some(Self::OneLine)
         } else {
