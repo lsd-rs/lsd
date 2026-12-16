@@ -60,6 +60,21 @@ pub struct Meta {
 }
 
 impl Meta {
+    fn should_skip_entry(
+        display: Display,
+        system_protected: bool,
+        is_hidden: bool,
+        is_system: bool,
+    ) -> bool {
+        match display {
+            // show hidden files, and system protected files only when enabled
+            Display::All | Display::AlmostAll => is_system && !system_protected,
+            // ignore hidden and system protected files
+            Display::VisibleOnly => is_hidden || (is_system && !system_protected),
+            Display::SystemProtected | Display::DirectoryOnly => false,
+        }
+    }
+
     pub fn recurse_into(
         &self,
         depth: usize,
@@ -139,12 +154,9 @@ impl Meta {
             #[cfg(not(windows))]
             let is_system = false;
 
-            match flags.display {
-                // show hidden files, but ignore system protected files
-                Display::All | Display::AlmostAll if is_system => continue,
-                // ignore hidden and system protected files
-                Display::VisibleOnly if is_hidden || is_system => continue,
-                _ => {}
+            if Self::should_skip_entry(flags.display, flags.system_protected, is_hidden, is_system)
+            {
+                continue;
             }
 
             let mut entry_meta = match Self::from_path(&path, flags.dereference.0, flags.permission)
@@ -375,6 +387,7 @@ mod tests {
     use std::{
         fs::File,
         io::{BufWriter, Write},
+        path::Path,
     };
     use tempfile::tempdir;
 
@@ -467,5 +480,124 @@ mod tests {
             .expect("failed to write all bytes to file");
 
         assert!(Meta::calculate_total_file_size(path_file.as_path()) == 100);
+    }
+
+    fn list_names(dir: &Path, argv: &[&str]) -> Vec<String> {
+        use clap::Parser;
+
+        let cli = crate::app::Cli::try_parse_from(argv).unwrap();
+        let flags =
+            crate::flags::Flags::configure_from(&cli, &crate::config_file::Config::with_none())
+                .unwrap();
+        let meta = Meta::from_path(dir, false, flags.permission).unwrap();
+        let (content, _) = meta.recurse_into(1, &flags, None).unwrap();
+        let mut names: Vec<String> = content.unwrap().into_iter().map(|m| m.name.name).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn test_should_skip_entry_system_protected_combinations() {
+        use crate::flags::Display;
+
+        for display in [Display::All, Display::AlmostAll] {
+            for (system_protected, is_hidden, is_system, expected) in [
+                (false, false, false, false),
+                (false, true, false, false),
+                (false, false, true, true),
+                (false, true, true, true),
+                (true, false, false, false),
+                (true, true, false, false),
+                (true, false, true, false),
+                (true, true, true, false),
+            ] {
+                assert_eq!(
+                    expected,
+                    Meta::should_skip_entry(display, system_protected, is_hidden, is_system),
+                    "({display:?}, sys={system_protected}, hidden={is_hidden}, is_sys={is_system})"
+                );
+            }
+        }
+
+        for (display, system_protected, is_hidden, is_system, expected) in [
+            (Display::VisibleOnly, false, false, false, false),
+            (Display::VisibleOnly, false, true, false, true),
+            (Display::VisibleOnly, false, false, true, true),
+            (Display::VisibleOnly, false, true, true, true),
+            (Display::VisibleOnly, true, false, true, false),
+            (Display::VisibleOnly, true, true, true, true),
+            (Display::SystemProtected, false, false, true, false),
+            (Display::SystemProtected, false, true, true, false),
+            (Display::SystemProtected, true, false, true, false),
+            (Display::SystemProtected, true, true, true, false),
+            (Display::DirectoryOnly, false, true, true, false),
+        ] {
+            assert_eq!(
+                expected,
+                Meta::should_skip_entry(display, system_protected, is_hidden, is_system),
+                "({display:?}, sys={system_protected}, hidden={is_hidden}, is_sys={is_system})"
+            );
+        }
+    }
+
+    #[test]
+    fn test_recurse_into_system_protected_dots_behavior() {
+        let dir = tempdir().expect("failed to create temp dir");
+        File::create(dir.path().join("visible")).expect("failed to create visible file");
+        File::create(dir.path().join(".hidden")).expect("failed to create hidden file");
+
+        let without_dots: &[&str] = &[".hidden", "visible"];
+        let with_dots: &[&str] = &[".", "..", ".hidden", "visible"];
+        for &(argv, expected) in &[
+            (&["lsd", "-A", "--system-protected"][..], without_dots),
+            (&["lsd", "--system-protected", "-A"][..], without_dots),
+            (&["lsd", "-a", "--system-protected"][..], with_dots),
+            (&["lsd", "--system-protected", "-a"][..], with_dots),
+            (&["lsd", "--system-protected"][..], with_dots),
+        ] {
+            assert_eq!(list_names(dir.path(), argv), expected, "argv={argv:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_recurse_into_windows_system_protected_files() {
+        use std::process::Command;
+
+        let dir = tempdir().expect("failed to create temp dir");
+        File::create(dir.path().join("visible")).expect("failed to create visible file");
+        File::create(dir.path().join(".hidden")).expect("failed to create hidden file");
+        let system_file = dir.path().join("system.sys");
+        File::create(&system_file).expect("failed to create system file");
+
+        let status = Command::new("attrib")
+            .args(["+S", "+H"])
+            .arg(&system_file)
+            .status()
+            .expect("failed to invoke attrib");
+        assert!(status.success());
+
+        for &(argv, expected) in &[
+            (&["lsd", "-A"][..], &[".hidden", "visible"][..]),
+            (
+                &["lsd", "-A", "--system-protected"][..],
+                &[".hidden", "system.sys", "visible"][..],
+            ),
+            (
+                &["lsd", "-a", "--system-protected"][..],
+                &[".", "..", ".hidden", "system.sys", "visible"][..],
+            ),
+            (
+                &["lsd", "--system-protected"][..],
+                &[".", "..", ".hidden", "system.sys", "visible"][..],
+            ),
+        ] {
+            assert_eq!(list_names(dir.path(), argv), expected, "argv={argv:?}");
+        }
+
+        let _ = Command::new("attrib")
+            .args(["-S", "-H"])
+            .arg(&system_file)
+            .status();
     }
 }
