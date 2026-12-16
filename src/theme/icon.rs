@@ -17,8 +17,13 @@ where
         ByFilename::Name => IconTheme::get_default_icons_by_name(),
         ByFilename::Extension => IconTheme::get_default_icons_by_extension(),
     };
-    HashMap::<_, _>::deserialize(deserializer)
-        .map(|input| default.into_iter().chain(input).collect())
+    // lookups are lower-cased, so user keys must be too
+    HashMap::<String, String>::deserialize(deserializer).map(|input| {
+        default
+            .into_iter()
+            .chain(input.into_iter().map(|(k, v)| (k.to_lowercase(), v)))
+            .collect()
+    })
 }
 
 fn deserialize_by_name<'de, D>(deserializer: D) -> Result<HashMap<String, String>, D::Error>
@@ -158,6 +163,7 @@ impl IconTheme {
             (".config", "\u{e5fc}"),            // ""
             ("config", "\u{e5fc}"),             // ""
             ("configure", "\u{f0ad}"),          // ""
+            ("containerfile", "\u{f4b7}"),      // ""
             ("content", "\u{f0c7}"),            // ""
             ("contributing", "\u{e60a}"),       // ""
             ("copyright", "\u{e60a}"),          // ""
@@ -338,6 +344,7 @@ impl IconTheme {
             (".spacemacs", "\u{e632}"),         // ""
             (".sqlite_history", "\u{e7c4}"),    // ""
             ("src", "\u{f19fc}"),               // "󱧼"
+            ("source", "\u{f19fc}"),            // "󱧼"
             (".ssh", "\u{f08ac}"),              // "󰢬"
             ("static", "\u{f0c7}"),             // ""
             ("std", "\u{f0171}"),               // "󰅱"
@@ -348,6 +355,7 @@ impl IconTheme {
             ("sxhkdrc", "\u{e615}"),            // ""
             ("template", "\u{f32e}"),           // ""
             ("tests", "\u{f0668}"),             // "󰙨"
+            ("test", "\u{f0668}"),              // "󰙨"
             ("tigrc", "\u{e615}"),              // ""
             ("timezone", "\u{f43a}"),           // ""
             ("tox.ini", "\u{e615}"),            // ""
@@ -510,6 +518,7 @@ impl IconTheme {
             ("gif", "\u{f1c5}"),             // ""
             ("git", "\u{f1d3}"),             // ""
             ("go", "\u{e627}"),              // ""
+            ("gpg", "\u{f099d}"),            // "󰦝"
             ("gradle", "\u{e660}"),          // ""
             ("gsheet", "\u{f1c3}"),          // ""
             ("gslides", "\u{f1c4}"),         // ""
@@ -569,9 +578,12 @@ impl IconTheme {
             ("mgc", "\u{f0d0}"),             // ""
             ("m3u8", "\u{f0411}"),           // "󰐑"
             ("m3u", "\u{f0411}"),            // "󰐑"
+            ("m4", "\u{e615}"),              // ""
             ("m4a", "\u{f001}"),             // ""
             ("m4v", "\u{f008}"),             // ""
             ("magnet", "\u{f076}"),          // ""
+            ("make", "\u{e615}"),            // ""
+            ("makefile", "\u{e615}"),        // ""
             ("malloy", "\u{f1c0}"),          // ""
             ("man", "\u{f02d}"),             // ""
             ("markdown", "\u{e609}"),        // ""
@@ -847,6 +859,22 @@ filetype:
     fn test_custom_icon_by_extension() {
         // When a user sets to use 🦀-icon for *.rs files,
         let theme: IconTheme = Theme::with_yaml("extension:\n  rs: 🦀").unwrap();
+        // 🦀-icon should be used for *.rs files.
+        assert_eq!(theme.extension.get("rs").unwrap(), "🦀");
+    }
+
+    #[test]
+    fn test_custom_icon_by_name_with_capital_letters() {
+        // When a user sets to use 📦-icon for a Cargo.toml file,
+        let theme: IconTheme = Theme::with_yaml("name:\n  Cargo.toml: 📦").unwrap();
+        // 📦-icon should be used for a cargo.toml file.
+        assert_eq!(theme.name.get("cargo.toml").unwrap(), "📦");
+    }
+
+    #[test]
+    fn test_custom_icon_by_extension_with_capital_letters() {
+        // When a user sets to use 🦀-icon for *.RS files,
+        let theme: IconTheme = Theme::with_yaml("extension:\n  RS: 🦀").unwrap();
         // 🦀-icon should be used for *.rs files.
         assert_eq!(theme.extension.get("rs").unwrap(), "🦀");
     }

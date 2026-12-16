@@ -44,6 +44,10 @@ pub struct Cli {
     #[arg(long, value_name = "PATH")]
     pub config_file: Option<PathBuf>,
 
+    /// Generate default configuration file and print to stdout
+    #[arg(long)]
+    pub generate_config: bool,
+
     /// Display one entry per line
     #[arg(short = '1', long)]
     pub oneline: bool,
@@ -158,7 +162,7 @@ pub struct Cli {
     #[arg(short, long)]
     pub inode: bool,
 
-    /// Show git status on file and directory"
+    /// Show git status on file and directory
     /// Only when used with --long option
     #[arg(short, long)]
     pub git: bool,

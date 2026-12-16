@@ -61,7 +61,7 @@ pub fn tree(
 
     let owner_cache = OwnerCache::default();
 
-    for cell in inner_display_tree(
+    let cells = inner_display_tree(
         metas,
         &owner_cache,
         flags,
@@ -71,7 +71,13 @@ pub fn tree(
         (0, ""),
         &padding_rules,
         index,
-    ) {
+    );
+
+    if flags.header.0 && !cells.is_empty() {
+        add_header(flags, &cells, &mut grid);
+    }
+
+    for cell in cells {
         grid.add(cell);
     }
 
@@ -501,13 +507,13 @@ fn get_padding_rules(metas: &[Meta], flags: &Flags) -> HashMap<Block, usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Config;
     use crate::app::Cli;
     use crate::color;
     use crate::color::Colors;
     use crate::flags::{HyperlinkOption, IconOption, IconTheme as FlagTheme, PermissionFlag};
     use crate::icon::Icons;
     use crate::meta::{FileType, Name};
-    use crate::Config;
     use crate::{flags, sort};
     use assert_fs::prelude::*;
     use clap::Parser;
@@ -584,6 +590,9 @@ mod tests {
 
     #[test]
     fn test_display_get_visible_width_with_colors() {
+        // crossterm implicitly colors if NO_COLOR is set.
+        crossterm::style::force_color_output(true);
+
         for (s, l) in [
             ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 22),
             ("ASCII1234-_", 11),
@@ -751,7 +760,7 @@ mod tests {
                 .lines()
                 .nth(i)
                 .unwrap()
-                .split(|c| c == 'K' || c == 'B')
+                .split(['K', 'B'])
                 .next()
                 .unwrap()
                 .len()
