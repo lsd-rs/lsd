@@ -23,8 +23,7 @@ impl Configurable<Self> for Indicators {
     ///
     /// If the "indicators" argument is passed, this returns [Indicators::Classify] in a
     /// [Some]. If the "slash" argument is passed, this returns [Indicators::Slash] in a
-    /// [Some]. Otherwise this returns [None]. If both arguments are passed, classify
-    /// takes precedence, as it is a superset of slash.
+    /// [Some]. Otherwise this returns [None]. The last of these arguments wins.
     fn from_cli(cli: &Cli) -> Option<Self> {
         if cli.indicators {
             Some(Self::Classify)
@@ -88,9 +87,19 @@ mod test {
 
     #[test]
     fn test_from_cli_classify_and_slash() {
-        let argv = ["lsd", "-p", "-F"];
-        let cli = Cli::try_parse_from(argv).unwrap();
-        assert_eq!(Some(Indicators::Classify), Indicators::from_cli(&cli));
+        for (args, expected) in [
+            (vec!["-Fp"], Indicators::Slash),
+            (vec!["-pF"], Indicators::Classify),
+            (vec!["-F", "-p"], Indicators::Slash),
+            (vec!["-p", "-F"], Indicators::Classify),
+            (vec!["--classify", "--slash"], Indicators::Slash),
+            (vec!["--slash", "--classify"], Indicators::Classify),
+            (vec!["-F", "-p", "-F"], Indicators::Classify),
+            (vec!["-p", "-F", "-p"], Indicators::Slash),
+        ] {
+            let cli = Cli::try_parse_from(std::iter::once("lsd").chain(args)).unwrap();
+            assert_eq!(Some(expected), Indicators::from_cli(&cli));
+        }
     }
 
     #[test]

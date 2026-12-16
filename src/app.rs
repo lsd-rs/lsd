@@ -28,11 +28,11 @@ pub struct Cli {
     #[arg(long, value_name = "THEME", value_parser = ["fancy", "unicode"])]
     pub icon_theme: Option<String>,
 
-    /// Append indicator (one of */=>@|) at the end of the file names
-    #[arg(short = 'F', long = "classify")]
+    /// Append indicator (one of */=>@|) at the end of file names; overrides -p
+    #[arg(short = 'F', long = "classify", overrides_with = "slash")]
     pub indicators: bool,
 
-    /// Append / indicator to directories
+    /// Append / indicator to directories; overrides -F
     #[arg(short = 'p', long)]
     pub slash: bool,
 
