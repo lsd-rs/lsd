@@ -45,26 +45,20 @@ impl Size {
             return Unit::Byte;
         }
 
-        // The display rounds first to tenths, then to whole numbers here.
-        // 1023.5 therefore displays as 1024 and should use the next unit.
-        let fits = |unit_size: u64| self.rounded_tenths(unit_size) < 1023.5;
-
+        // Match GNU ls -h unit boundaries: above 1023 of the current unit,
+        // rounding up would reach 1024. Keep our own rounding for display.
         match self.bytes {
             b if b < KB => Unit::Byte,
-            b if b < MB && fits(KB) => Unit::Kilo,
-            b if b < GB && fits(MB) => Unit::Mega,
-            b if b < TB && fits(GB) => Unit::Giga,
+            b if b <= MB - KB => Unit::Kilo,
+            b if b <= GB - MB => Unit::Mega,
+            b if b <= TB - GB => Unit::Giga,
             _ => Unit::Tera,
         }
     }
 
-    fn rounded_tenths(&self, unit_size: u64) -> f64 {
-        ((self.bytes as f64 / unit_size as f64) * 10.0).round() / 10.0
-    }
-
     /// The value shown for this size in the given unit, e.g. "4.0" or "420".
     fn scaled_value(&self, unit_size: u64) -> String {
-        self.format_size(self.rounded_tenths(unit_size))
+        self.format_size(((self.bytes as f64 / unit_size as f64) * 10.0).round() / 10.0)
     }
 
     pub fn render(
@@ -313,43 +307,14 @@ mod test {
     }
 
     #[test]
-    fn render_rounding_up_to_next_unit() {
-        let flags = Flags::default();
-
-        // 1023.96 kilobytes would round to "1024 KB"
-        let size = Size::new(MB - 41);
-        assert_eq!(size.value_string(&flags), "1.0");
-        assert_eq!(size.unit_string(&flags), "MB");
-
-        // 1023.5 kilobytes is also shown as 1024 once the decimal is dropped
-        let size = Size::new(MB - KB / 2);
-        assert_eq!(size.value_string(&flags), "1.0");
-        assert_eq!(size.unit_string(&flags), "MB");
-
-        // 1023.4 kilobytes still fits in kilobytes
-        let size = Size::new(1023 * KB + 410);
-        assert_eq!(size.value_string(&flags), "1023");
-        assert_eq!(size.unit_string(&flags), "KB");
-
-        let size = Size::new(GB - 1);
-        assert_eq!(size.value_string(&flags), "1.0");
-        assert_eq!(size.unit_string(&flags), "GB");
-
-        let size = Size::new(TB - 1);
-        assert_eq!(size.value_string(&flags), "1.0");
-        assert_eq!(size.unit_string(&flags), "TB");
-    }
-
-    #[test]
-    fn adjacent_bytes_at_unit_promotion_boundaries() {
-        for (next_unit, lower, upper, lower_short, upper_short) in [
-            (MB, "KB", "MB", "K", "M"),
-            (GB, "MB", "GB", "M", "G"),
-            (TB, "GB", "TB", "G", "T"),
+    fn adjacent_bytes_at_gnu_ls_unit_promotion_boundaries() {
+        // First byte displayed in the higher unit by GNU ls -lh.
+        for (first_promoted, lower, upper, lower_short, upper_short) in [
+            (1_024, "B", "KB", "B", "K"),
+            (1_047_553, "KB", "MB", "K", "M"),
+            (1_072_693_249, "MB", "GB", "M", "G"),
+            (1_098_437_885_953, "GB", "TB", "G", "T"),
         ] {
-            let unit_size = next_unit / 1024;
-            // The first byte whose value rounds to 1023.5 at one decimal.
-            let first_promoted = next_unit - unit_size * 55 / 100;
             for (bytes, value, default_unit, short_unit) in [
                 (first_promoted - 1, "1023", lower, lower_short),
                 (first_promoted, "1.0", upper, upper_short),
@@ -364,9 +329,6 @@ mod test {
                 flags.size = SizeFlag::Bytes;
                 assert_eq!(size.value_string(&flags), bytes.to_string());
                 assert_eq!(size.unit_string(&flags), "");
-            }
-            if next_unit == MB {
-                assert_eq!(first_promoted, 1_048_013);
             }
         }
     }
