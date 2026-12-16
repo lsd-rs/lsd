@@ -45,9 +45,9 @@ impl Size {
             return Unit::Byte;
         }
 
-        // Use the next unit up when rounding would show 1024 of the current
-        // one, e.g. 1048535 bytes is 1.0 MB rather than 1024 KB.
-        let fits = |unit_size: u64| self.scaled_value(unit_size) != "1024";
+        // The display rounds first to tenths, then to whole numbers here.
+        // 1023.5 therefore displays as 1024 and should use the next unit.
+        let fits = |unit_size: u64| self.rounded_tenths(unit_size) < 1023.5;
 
         match self.bytes {
             b if b < KB => Unit::Byte,
@@ -58,9 +58,13 @@ impl Size {
         }
     }
 
+    fn rounded_tenths(&self, unit_size: u64) -> f64 {
+        ((self.bytes as f64 / unit_size as f64) * 10.0).round() / 10.0
+    }
+
     /// The value shown for this size in the given unit, e.g. "4.0" or "420".
     fn scaled_value(&self, unit_size: u64) -> String {
-        self.format_size(((self.bytes as f64 / unit_size as f64) * 10.0).round() / 10.0)
+        self.format_size(self.rounded_tenths(unit_size))
     }
 
     pub fn render(
@@ -334,6 +338,37 @@ mod test {
         let size = Size::new(TB - 1);
         assert_eq!(size.value_string(&flags), "1.0");
         assert_eq!(size.unit_string(&flags), "TB");
+    }
+
+    #[test]
+    fn adjacent_bytes_at_unit_promotion_boundaries() {
+        for (next_unit, lower, upper, lower_short, upper_short) in [
+            (MB, "KB", "MB", "K", "M"),
+            (GB, "MB", "GB", "M", "G"),
+            (TB, "GB", "TB", "G", "T"),
+        ] {
+            let unit_size = next_unit / 1024;
+            // The first byte whose value rounds to 1023.5 at one decimal.
+            let first_promoted = next_unit - unit_size * 55 / 100;
+            for (bytes, value, default_unit, short_unit) in [
+                (first_promoted - 1, "1023", lower, lower_short),
+                (first_promoted, "1.0", upper, upper_short),
+            ] {
+                let size = Size::new(bytes);
+                let mut flags = Flags::default();
+                assert_eq!(size.value_string(&flags), value, "{bytes} bytes");
+                assert_eq!(size.unit_string(&flags), default_unit, "{bytes} bytes");
+                flags.size = SizeFlag::Short;
+                assert_eq!(size.value_string(&flags), value, "{bytes} bytes");
+                assert_eq!(size.unit_string(&flags), short_unit, "{bytes} bytes");
+                flags.size = SizeFlag::Bytes;
+                assert_eq!(size.value_string(&flags), bytes.to_string());
+                assert_eq!(size.unit_string(&flags), "");
+            }
+            if next_unit == MB {
+                assert_eq!(first_promoted, 1_048_013);
+            }
+        }
     }
 
     #[test]
