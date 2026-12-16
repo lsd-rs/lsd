@@ -89,7 +89,7 @@ pub struct Cli {
     pub date: Option<String>,
 
     /// Sort by name
-    #[arg(long)]
+    #[arg(long, overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort", "no_sort"])]
     pub namesort: bool,
 
     /// Sort by time modified
