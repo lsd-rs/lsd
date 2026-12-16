@@ -864,3 +864,208 @@ fn test_multiple_files() {
         .assert()
         .stdout(predicate::str::is_match(".").unwrap());
 }
+
+#[cfg(windows)]
+#[test]
+fn test_windows_symlink_cwd_lists_contents() {
+    let dir = tempdir();
+    let target = dir.path().join("target");
+    dir.child("target/inside").write_str("hello").unwrap();
+    dir.child("target/sub/nested").touch().unwrap();
+
+    let child_link = target.join("child_link");
+    std::os::windows::fs::symlink_file(target.join("inside"), &child_link)
+        .expect("failed to create child file symlink");
+
+    let link = dir.path().join("link");
+    std::os::windows::fs::symlink_dir(&target, &link).expect("failed to create directory symlink");
+
+    // `lsd -l` inside a symlinked cwd must list target contents and keep child symlinks as symlinks.
+    cmd()
+        .current_dir(&link)
+        .arg("-l")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::contains("sub"))
+        .stdout(predicate::str::is_match("(?m)^l.*child_link ⇒").unwrap())
+        .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    // `lsd -a` inside a symlinked cwd must show `.` as a directory, not `. ⇒ target`.
+    cmd()
+        .current_dir(&link)
+        .arg("-a")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^\\.$").unwrap())
+        .stdout(predicate::str::is_match("(?m)^\\.\\.$").unwrap())
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::is_match("(?m)^\\. ⇒").unwrap().not());
+
+    // `lsd -la` inside a symlinked cwd must list `.`, `..`, and contents with `.` as a directory.
+    cmd()
+        .current_dir(&link)
+        .arg("-la")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^d.* \\.$").unwrap())
+        .stdout(predicate::str::is_match("(?m)^d.* \\.\\.$").unwrap())
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    // `lsd --tree -l` inside a symlinked cwd must traverse and show nested children.
+    cmd()
+        .current_dir(&link)
+        .arg("--tree")
+        .arg("-l")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^d.* \\.$").unwrap())
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::contains("nested"))
+        .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    // `lsd -ld` inside a symlinked cwd must show `.` as a directory without `⇒`.
+    cmd()
+        .current_dir(&link)
+        .arg("-ld")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("d"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // `lsd -l ..` and `lsd -la` inside a subdirectory of a symlink must treat `..` as a directory.
+    let sub_via_link = link.join("sub");
+    cmd()
+        .current_dir(&sub_via_link)
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("..")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::contains("sub"))
+        .stdout(predicate::str::is_match("(?m)^l.* \\.\\. ⇒").unwrap().not());
+
+    cmd()
+        .current_dir(&sub_via_link)
+        .arg("-la")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^d.* \\.\\.$").unwrap())
+        .stdout(predicate::str::contains("nested"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // From the parent directory, `lsd -l link` (without trailing separator) still shows the link itself,
+    // while `lsd -l link\` and `lsd -l link/` dereference and list the target directory contents.
+    cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("link")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("l"))
+        .stdout(predicate::str::contains("⇒"));
+
+    for with_sep in ["link\\", "link/", "link\\."] {
+        cmd()
+            .current_dir(dir.path())
+            .arg("-l")
+            .arg("--ignore-config")
+            .arg(with_sep)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("inside"))
+            .stdout(predicate::str::contains("sub"))
+            .stdout(predicate::str::is_match("(?m)^l.* child_link ⇒").unwrap())
+            .stdout(predicate::str::is_match("(?m)^l.* link").unwrap().not());
+    }
+
+    // A broken directory symlink with a trailing separator fails with MajorIssue (matching Unix `lstat`).
+    let broken = dir.path().join("broken_dir");
+    std::os::windows::fs::symlink_dir(dir.path().join("missing"), &broken)
+        .expect("failed to create broken directory symlink");
+    let status = cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("broken_dir\\")
+        .status()
+        .unwrap()
+        .code()
+        .unwrap();
+    assert_eq!(status, 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn test_windows_junction_cwd_lists_contents() {
+    let dir = tempdir();
+    let target = dir.path().join("target");
+    dir.child("target/100b.txt")
+        .write_binary(&[b'a'; 100])
+        .unwrap();
+
+    let junc = dir.path().join("junc");
+    let mklink = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junc)
+        .arg(&target)
+        .output()
+        .expect("failed to run mklink /J");
+    assert!(
+        mklink.status.success(),
+        "mklink /J failed: {}",
+        String::from_utf8_lossy(&mklink.stderr)
+    );
+
+    // `lsd -l` inside a junction cwd lists its contents.
+    cmd()
+        .current_dir(&junc)
+        .arg("-l")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("100b.txt"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // `lsd -ld --total-size` inside a junction cwd treats `.` as a directory and totals its contents.
+    cmd()
+        .current_dir(&junc)
+        .arg("-ld")
+        .arg("--total-size")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("d"))
+        .stdout(predicate::str::contains("100 B"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // From parent, `lsd -l junc` shows the junction link, whereas `lsd -l junc\` lists contents.
+    cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("junc")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("l"))
+        .stdout(predicate::str::contains("⇒"));
+
+    cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("junc\\")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("100b.txt"))
+        .stdout(predicate::str::contains("⇒").not());
+}
