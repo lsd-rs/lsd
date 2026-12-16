@@ -45,7 +45,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Prints help information
 
 `-h`, `--human-readable`
-: For ls compatibility purposes ONLY, currently set by default
+: Display sizes in human-readable units, equivalent to `--size default`. When used with `--size`, the last option wins. `--classic` still selects bytes.
 
 `--ignore-config`
 : Ignore the configuration file
