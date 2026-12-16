@@ -56,7 +56,7 @@ pub struct Cli {
     #[arg(short = 'R', long, conflicts_with = "tree")]
     pub recursive: bool,
 
-    /// Use human-readable units for allocated space (already the default for file sizes)
+    /// Use human-readable units for allocated space; --size bytes or --classic uses bytes instead
     #[arg(short, long)]
     pub(crate) human_readable: bool,
 

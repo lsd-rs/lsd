@@ -78,7 +78,7 @@ impl Meta {
         match self.file_type {
             FileType::Directory { .. } => (),
             FileType::SymLink { is_dir: true } => {
-                if flags.blocks.0.len() > 1 {
+                if flags.blocks.symlink_listing_columns() > 1 {
                     return Ok((None, ExitCode::OK));
                 }
             }

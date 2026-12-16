@@ -35,6 +35,14 @@ impl Blocks {
         }
     }
 
+    /// Number of columns that affect the existing directory symlink behavior.
+    pub fn symlink_listing_columns(&self) -> usize {
+        self.0
+            .iter()
+            .filter(|block| **block != Block::AllocatedSize)
+            .count()
+    }
+
     pub fn displays_size(&self) -> bool {
         self.0.contains(&Block::Size)
     }

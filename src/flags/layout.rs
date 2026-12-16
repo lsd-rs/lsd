@@ -19,6 +19,16 @@ pub enum Layout {
 }
 
 impl Configurable<Layout> for Layout {
+    fn configure_from(cli: &Cli, config: &Config) -> Self {
+        Self::from_cli(cli).unwrap_or_else(|| {
+            match (cli.allocated_size, Self::from_config(config)) {
+                (true, Some(Self::Tree)) => Self::Tree,
+                (true, _) => Self::OneLine,
+                (false, layout) => layout.unwrap_or_default(),
+            }
+        })
+    }
+
     /// Get a potential `Layout` variant from [Cli].
     ///
     /// Keep the tree layout when requested. Otherwise, use one line per entry
@@ -26,13 +36,7 @@ impl Configurable<Layout> for Layout {
     fn from_cli(cli: &Cli) -> Option<Self> {
         if cli.tree {
             Some(Self::Tree)
-        } else if cli.long
-            || cli.oneline
-            || cli.inode
-            || cli.allocated_size
-            || cli.context
-            || cli.blocks.len() > 1
-        {
+        } else if cli.long || cli.oneline || cli.inode || cli.context || cli.blocks.len() > 1 {
             Some(Self::OneLine)
         } else {
             None
@@ -92,6 +96,25 @@ mod test {
         let argv = ["lsd", "--blocks", "permission,name"];
         let cli = Cli::try_parse_from(argv).unwrap();
         assert_eq!(Some(Layout::OneLine), Layout::from_cli(&cli));
+    }
+
+    #[test]
+    fn test_allocated_size_config_layout_precedence() {
+        let mut config = Config::with_none();
+        for (layout, expected) in [
+            (Layout::Tree, Layout::Tree),
+            (Layout::Grid, Layout::OneLine),
+            (Layout::OneLine, Layout::OneLine),
+        ] {
+            config.layout = Some(layout);
+            let cli = Cli::try_parse_from(["lsd", "-s"]).unwrap();
+            assert_eq!(expected, Layout::configure_from(&cli, &config));
+        }
+        config.layout = Some(Layout::Tree);
+        let cli = Cli::try_parse_from(["lsd", "-s", "--oneline"]).unwrap();
+        assert_eq!(Layout::OneLine, Layout::configure_from(&cli, &config));
+        let cli = Cli::try_parse_from(["lsd", "-s", "--tree"]).unwrap();
+        assert_eq!(Layout::Tree, Layout::configure_from(&cli, &config));
     }
 
     #[test]

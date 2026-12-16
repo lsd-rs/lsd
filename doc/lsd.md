@@ -46,7 +46,8 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `-h`, `--human-readable`
 : Format allocated space using the same units as the size column.
-  Logical file sizes already use human-readable units by default.
+  Logical file sizes already use human-readable units by default. With `--size bytes`
+  or `--classic`, `-sh` displays allocated space in bytes instead.
 
 `--ignore-config`
 : Ignore the configuration file

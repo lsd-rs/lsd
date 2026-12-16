@@ -116,7 +116,7 @@ fn inner_display_grid(
         if skip_dirs
             && (matches!(meta.file_type, FileType::Directory { .. })
                 || (matches!(meta.file_type, FileType::SymLink { is_dir: true }))
-                    && flags.blocks.0.len() == 1)
+                    && flags.blocks.symlink_listing_columns() <= 1)
         {
             continue;
         }
@@ -858,8 +858,14 @@ mod tests {
         meta.allocated_size = Some(Size::new(1536));
         let metas = [meta];
 
-        for (option, expected) in [("-s", "2 0 B\n"), ("-sh", "1.5 KB 0 B\n")] {
-            let cli = Cli::try_parse_from(["lsd", option, "--blocks", "size"]).unwrap();
+        for (args, expected) in [
+            (vec!["-s"], "2 0 B\n"),
+            (vec!["-sh"], "1.5 KB 0 B\n"),
+            (vec!["-sh", "--size", "bytes"], "1536  0 \n"),
+            (vec!["-sh", "--classic"], "1536  0 \n"),
+        ] {
+            let cli =
+                Cli::try_parse_from(["lsd", "--blocks", "size"].into_iter().chain(args)).unwrap();
             let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
             let output = grid(
                 &metas,

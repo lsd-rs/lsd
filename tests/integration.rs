@@ -883,3 +883,58 @@ fn test_multiple_files() {
         .assert()
         .stdout(predicate::str::is_match(".").unwrap());
 }
+
+#[cfg(unix)]
+#[test]
+fn test_allocated_size_directory_symlink_semantics() {
+    let dir = tempdir();
+    dir.child("target").child("inside").touch().unwrap();
+    let link = dir.path().join("link");
+    fs::symlink("target", &link).unwrap();
+
+    for args in [&["-s"][..], &["-s", "-L"][..]] {
+        cmd()
+            .args(["--ignore-config", "--color", "never", "--icon", "never"])
+            .args(args)
+            .arg(&link)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("inside"))
+            .stdout(predicate::str::contains("⇒").not());
+    }
+    cmd()
+        .args([
+            "--ignore-config",
+            "-ls",
+            "--color",
+            "never",
+            "--icon",
+            "never",
+        ])
+        .arg(&link)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("⇒"))
+        .stdout(predicate::str::contains("inside").not());
+}
+
+#[test]
+fn test_allocated_size_tree_layouts() {
+    let dir = tempdir();
+    let folder = dir.child("folder");
+    folder.child("file").touch().unwrap();
+    let config = dir.child("config.yaml");
+    config.write_str("layout: tree\n").unwrap();
+    for args in [
+        vec!["--config-file", config.path().to_str().unwrap(), "-s"],
+        vec!["--ignore-config", "--tree", "-s"],
+    ] {
+        cmd()
+            .args(args)
+            .args(["--color", "never", "--icon", "never"])
+            .arg(folder.path())
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("└── file"));
+    }
+}
