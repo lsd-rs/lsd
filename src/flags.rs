@@ -67,6 +67,8 @@ pub struct Flags {
     pub icons: Icons,
     pub ignore_globs: IgnoreGlobs,
     pub layout: Layout,
+    #[cfg(unix)]
+    pub numeric_uid_gid: bool,
     pub no_symlink: NoSymlink,
     pub recursion: Recursion,
     pub size: SizeFlag,
@@ -99,6 +101,8 @@ impl Flags {
             display,
             system_protected,
             layout: Layout::configure_from(cli, config),
+            #[cfg(unix)]
+            numeric_uid_gid: cli.numeric_uid_gid,
             size: SizeFlag::configure_from(cli, config),
             human_readable: cli.human_readable,
             permission: PermissionFlag::configure_from(cli, config),

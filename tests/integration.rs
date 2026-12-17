@@ -16,6 +16,31 @@ fn test_runs_okay() {
     cmd().assert().success();
 }
 
+#[cfg(unix)]
+#[test]
+fn test_numeric_owner_and_group_in_long_listing() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempdir();
+    let file = dir.child("example");
+    file.touch().unwrap();
+    let metadata = file.path().metadata().unwrap();
+    let uid = metadata.uid().to_string();
+    let gid = metadata.gid().to_string();
+
+    for flag in ["-n", "--numeric", "--numeric-uid-gid"] {
+        let result = cmd()
+            .args(["--ignore-config", flag])
+            .arg(dir.path())
+            .assert()
+            .success();
+        let output = std::str::from_utf8(&result.get_output().stdout).unwrap();
+        let fields: Vec<_> = output.split_whitespace().collect();
+        assert_eq!(&fields[1..3], [uid.as_str(), gid.as_str()]);
+        assert_eq!(fields.last(), Some(&"example"));
+    }
+}
+
 #[test]
 fn test_list_empty_directory() {
     cmd()
