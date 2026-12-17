@@ -1,5 +1,5 @@
 use crate::flags::{DirGrouping, Flags, SortColumn, SortOrder};
-use crate::meta::Meta;
+use crate::meta::{Meta, Name};
 use std::cmp::Ordering;
 use vsort::compare;
 
@@ -70,7 +70,14 @@ fn by_version(a: &Meta, b: &Meta) -> Ordering {
 }
 
 fn by_extension(a: &Meta, b: &Meta) -> Ordering {
-    a.name.extension().cmp(&b.name.extension())
+    compare_extensions(&a.name, &b.name)
+}
+
+fn compare_extensions(a: &Name, b: &Name) -> Ordering {
+    a.extension()
+        .cmp(&b.extension())
+        .then_with(|| a.cmp(b))
+        .then_with(|| a.name.cmp(&b.name))
 }
 
 fn by_git_status(a: &Meta, b: &Meta) -> Ordering {
@@ -81,8 +88,10 @@ fn by_git_status(a: &Meta, b: &Meta) -> Ordering {
 mod tests {
     use super::*;
     use crate::flags::{Flags, PermissionFlag};
+    use crate::meta::FileType;
     use std::fs::{File, create_dir};
     use std::io::prelude::*;
+    use std::path::Path;
     use std::process::Command;
     use tempfile::tempdir;
 
@@ -285,15 +294,41 @@ mod tests {
         let mut flags = Flags::default();
         flags.sorting.column = SortColumn::Extension;
 
-        // Sort by extension
+        // Sort by extension, then by name for matching extensions
         let sorter = assemble_sorters(&flags);
-        assert_eq!(by_meta(&sorter, &meta_a, &meta_z), Ordering::Equal);
+        assert_eq!(by_meta(&sorter, &meta_a, &meta_z), Ordering::Less);
 
+        flags.sorting.order = SortOrder::Reverse;
+        let sorter = assemble_sorters(&flags);
+        assert_eq!(by_meta(&sorter, &meta_a, &meta_z), Ordering::Greater);
+
+        flags.sorting.order = SortOrder::Default;
         let sorter = assemble_sorters(&flags);
         assert_eq!(by_meta(&sorter, &meta_a, &meta_j), Ordering::Greater);
 
         let sorter = assemble_sorters(&flags);
         assert_eq!(by_meta(&sorter, &meta_a, &meta_t), Ordering::Less);
+    }
+
+    #[test]
+    fn test_compare_extensions_breaks_case_insensitive_name_ties() {
+        let file_type = FileType::File {
+            uid: false,
+            exec: false,
+        };
+        let cmp = |a, b| {
+            compare_extensions(
+                &Name::new(Path::new(a), file_type),
+                &Name::new(Path::new(b), file_type),
+            )
+        };
+
+        assert_eq!(cmp("README.txt", "readme.txt"), Ordering::Less);
+        assert_eq!(cmp("readme.txt", "README.txt"), Ordering::Greater);
+        assert_eq!(cmp("one/readme.txt", "two/readme.txt"), Ordering::Equal);
+        assert_eq!(cmp("readme.txt", "Z.txt"), Ordering::Less);
+        assert_eq!(cmp("z.TXT", "a.txt"), Ordering::Less);
+        assert_eq!(cmp("z", "a.txt"), Ordering::Less);
     }
 
     #[test]

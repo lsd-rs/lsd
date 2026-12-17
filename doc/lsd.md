@@ -38,14 +38,14 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-X`, `--extensionsort`
 : Sort by file extension
 
-`--git`
+`-g`, `--git`
 : Display git status. Directory git status is a reduction of included file statuses (recursively).
 
 `--help`
 : Prints help information
 
 `-h`, `--human-readable`
-: For ls compatibility purposes ONLY, currently set by default
+: Display sizes in human-readable units, equivalent to `--size default`. When used with `--size`, the last option wins. `--classic` still selects bytes.
 
 `--ignore-config`
 : Ignore the configuration file
@@ -65,6 +65,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `--no-symlink`
 : Do not display symlink target
 
+`--generate-config`
+: Generate default configuration file and print to stdout
+
 `-1`, `--oneline`
 : Display one entry per line
 
@@ -73,6 +76,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `-r`, `--reverse`
 : Reverse the order of the sort
+
+`--namesort`
+: Sort by name
 
 `-S`, `--sizesort`
 : Sort by size
@@ -88,6 +94,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `-V`, `--version`
 : Prints version information
+
+`-G`, `--gitsort`
+: Sort by git status
 
 `-v`, `--versionsort`
 : Natural sort of (version) numbers within text
@@ -129,7 +138,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : How to display size [default: default]  [possible values: default, short, bytes]
 
 `--sort <WORD>...`
-: Sort by WORD instead of name [possible values: size, time, version, extension, git]
+: Sort by WORD instead of the configured default (name, unless configured otherwise) [possible values: name, size, time, version, extension, git]
 
 `-U`, `--no-sort`
 : Do not sort. List entries in directory order
@@ -148,6 +157,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `--truncate-owner-marker`
 : Truncation marker appended to a truncated user or group name
+
+`--system-protected`
+: Includes files with the Windows system protection flag set. This is the same as `--all` on other platforms
 
 # ARGS
 

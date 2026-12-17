@@ -92,11 +92,11 @@ macro_rules! print_output {
     ($($arg:tt)*) => {
         use std::io::Write;
 
-        let stderr = std::io::stdout();
+        let stdout = std::io::stdout();
 
 
         {
-            let mut handle = stderr.lock();
+            let mut handle = stdout.lock();
             // We can write on stdout, so we simply ignore the error and don't print
             // and stop with success.
             let res = handle.write_all(std::format!($($arg)*).as_bytes());
@@ -119,7 +119,10 @@ fn main() {
     let config = if cli.ignore_config {
         Config::with_none()
     } else if let Some(path) = &cli.config_file {
-        Config::from_file(path).expect("Provided file path is invalid")
+        Config::from_file(path).unwrap_or_else(|| {
+            print_error!("Can not use config file {}.", path.to_string_lossy());
+            std::process::exit(ExitCode::MajorIssue as i32);
+        })
     } else {
         Config::default()
     };
