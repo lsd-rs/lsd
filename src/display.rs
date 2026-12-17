@@ -61,7 +61,7 @@ pub fn tree(
 
     let owner_cache = OwnerCache::default();
 
-    for cell in inner_display_tree(
+    let cells = inner_display_tree(
         metas,
         &owner_cache,
         flags,
@@ -71,7 +71,13 @@ pub fn tree(
         (0, ""),
         &padding_rules,
         index,
-    ) {
+    );
+
+    if flags.header.0 && !cells.is_empty() {
+        add_header(flags, &cells, &mut grid);
+    }
+
+    for cell in cells {
         grid.add(cell);
     }
 
@@ -861,8 +867,9 @@ mod tests {
         for (args, expected) in [
             (vec!["-s"], "2 0 B\n"),
             (vec!["-sh"], "1.5 KB 0 B\n"),
-            (vec!["-sh", "--size", "bytes"], "1536  0 \n"),
-            (vec!["-sh", "--classic"], "1536  0 \n"),
+            (vec!["-sh", "--size", "bytes"], "2 0\n"),
+            (vec!["--size", "bytes", "-sh"], "1.5 KB 0 B\n"),
+            (vec!["-sh", "--classic"], "1536 0\n"),
         ] {
             let cli =
                 Cli::try_parse_from(["lsd", "--blocks", "size"].into_iter().chain(args)).unwrap();

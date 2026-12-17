@@ -45,9 +45,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Prints help information
 
 `-h`, `--human-readable`
-: Format allocated space using the same units as the size column.
-  Logical file sizes already use human-readable units by default. With `--size bytes`
-  or `--classic`, `-sh` displays allocated space in bytes instead.
+: Display sizes in human-readable units, equivalent to `--size default`. When used with `--size`, the last option wins. `--classic` still selects bytes. With `-s`, applies to allocated space.
 
 `--ignore-config`
 : Ignore the configuration file
@@ -78,6 +76,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `-r`, `--reverse`
 : Reverse the order of the sort
+
+`--namesort`
+: Sort by name
 
 `-s`, `--allocated-size`
 : Display the disk space allocated to each file in 1 KiB blocks, rounded up.
@@ -142,7 +143,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : How to display size [default: default]  [possible values: default, short, bytes]
 
 `--sort <WORD>...`
-: Sort by WORD instead of name [possible values: size, time, version, extension, git]
+: Sort by WORD instead of the configured default (name, unless configured otherwise) [possible values: name, size, time, version, extension, git]
 
 `-U`, `--no-sort`
 : Do not sort. List entries in directory order
