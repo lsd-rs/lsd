@@ -9,6 +9,7 @@ permissions:
   contents: read
 
 env:
+  SHELL_COMPLETIONS_DIR: ci-completions
   PROJECT_NAME: lsd
   PROJECT_DESC: "An ls command with a lot of pretty colors."
   PROJECT_AUTH: "Peltoche <peltoche@halium.fr>"
@@ -44,6 +45,9 @@ jobs:
     - name: Install any prerequisites
       shell: bash
       run: |
+        case ${{ matrix.job.target }} in
+          *-linux-*) sudo apt-get -y update; sudo apt-get -y install fakeroot zstd xz-utils ;;
+        esac
         case ${{ matrix.job.target }} in
           arm-*-linux-*hf) sudo apt-get -y update ; sudo apt-get -y install binutils-arm-linux-gnueabihf ;;
           aarch64-*-linux-*) sudo apt-get -y update ; sudo apt-get -y install binutils-aarch64-linux-gnu ;;
@@ -129,6 +133,7 @@ jobs:
     - name: Generate Manpage
       run: pandoc --standalone --to man doc/lsd.md -o lsd.1
     - name: Install 32-bit MinGW linker
+      id: msys2
       if: matrix.job.target == 'i686-pc-windows-gnu'
       uses: msys2/setup-msys2@v2
       with:
@@ -137,7 +142,7 @@ jobs:
       if: matrix.job.target == 'i686-pc-windows-gnu'
       shell: bash
       run: |
-        echo 'C:/msys64/mingw32/bin' >> "$GITHUB_PATH"
+        echo '${{ steps.msys2.outputs.msys2-location }}/mingw32/bin' >> "$GITHUB_PATH"
         echo 'CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc' >> "$GITHUB_ENV"
     - name: Install `rust` toolchain
       uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -151,6 +156,10 @@ jobs:
       uses: taiki-e/install-action@v2
       with:
         tool: cross
+    - name: Pass completion directory into cross
+      if: steps.vars.outputs.CARGO_USE_CROSS
+      shell: bash
+      run: printf '[build.env]\npassthrough = ["SHELL_COMPLETIONS_DIR"]\n' > Cross.toml
     - name: Build with Cargo
       if: ${{ !steps.vars.outputs.CARGO_USE_CROSS }}
       run: cargo build --release --target=${{ matrix.job.target }} --locked
@@ -176,10 +185,10 @@ jobs:
         # manpage
         cp lsd.1 '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/'
         # autocomplete
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.bash' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/${{ env.PROJECT_NAME }}.bash-completion'
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.fish' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/_${{ env.PROJECT_NAME }}.ps1' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/_${{ env.PROJECT_NAME }}' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
+        cp 'ci-completions/${{ env.PROJECT_NAME }}.bash' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/${{ env.PROJECT_NAME }}.bash-completion'
+        cp 'ci-completions/${{ env.PROJECT_NAME }}.fish' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
+        cp 'ci-completions/_${{ env.PROJECT_NAME }}.ps1' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
+        cp 'ci-completions/_${{ env.PROJECT_NAME }}' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
         # base compressed package
         pushd '${{ steps.vars.outputs.STAGING }}/' >/dev/null
         case ${{ matrix.job.target }} in
@@ -197,9 +206,9 @@ jobs:
           install -Dm644 README.md "${DPKG_DIR}/usr/share/doc/${{ env.PROJECT_NAME }}/README.md"
           install -Dm644 LICENSE "${DPKG_DIR}/usr/share/doc/${{ env.PROJECT_NAME }}/LICENSE"
           # (auto-)completions
-          install -Dm644 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.bash' "${DPKG_DIR}/usr/share/bash-completion/completions/${{ env.PROJECT_NAME }}"
-          install -Dm644 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.fish' "${DPKG_DIR}/usr/share/fish/vendor_completions.d/${{ env.PROJECT_NAME }}.fish"
-          install -Dm644 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/_${{ env.PROJECT_NAME }}' "${DPKG_DIR}/usr/share/zsh/vendor-completions/_${{ env.PROJECT_NAME }}"
+          install -Dm644 'ci-completions/${{ env.PROJECT_NAME }}.bash' "${DPKG_DIR}/usr/share/bash-completion/completions/${{ env.PROJECT_NAME }}"
+          install -Dm644 'ci-completions/${{ env.PROJECT_NAME }}.fish' "${DPKG_DIR}/usr/share/fish/vendor_completions.d/${{ env.PROJECT_NAME }}.fish"
+          install -Dm644 'ci-completions/_${{ env.PROJECT_NAME }}' "${DPKG_DIR}/usr/share/zsh/vendor-completions/_${{ env.PROJECT_NAME }}"
           # control file
           mkdir -p "${DPKG_DIR}/DEBIAN"
           printf "Package: ${{ steps.vars.outputs.DPKG_BASENAME }}\nVersion: ${{ steps.vars.outputs.DPKG_VERSION }}\nSection: utils\nPriority: optional\nMaintainer: ${{ env.PROJECT_AUTH }}\nArchitecture: ${{ steps.vars.outputs.DPKG_ARCH }}\nProvides: ${{ env.PROJECT_NAME }}\nConflicts: ${{ steps.vars.outputs.DPKG_CONFLICTS }}\nDescription: ${{ env.PROJECT_DESC }}\n" > "${DPKG_DIR}/DEBIAN/control"
@@ -214,7 +223,11 @@ jobs:
           zstd -d < data.tar.zst | xz > data.tar.xz
           # Re-create the Debian package in /tmp/
           xz_deb="$(echo ${{ steps.vars.outputs.DPKG_NAME }} | sed 's/.deb/_xz.deb/g')"
-          ar -m -c -a sdsd "${xz_deb}" debian-binary control.tar.xz data.tar.xz
+          ar -rcs "${xz_deb}" debian-binary control.tar.xz data.tar.xz
+          dpkg-deb --info "${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.DPKG_NAME }}"
+          dpkg-deb --contents "${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.DPKG_NAME }}"
+          dpkg-deb --info "${xz_deb}"
+          dpkg-deb --contents "${xz_deb}"
           mv "${xz_deb}" "${{ steps.vars.outputs.STAGING }}/"
           # Clean up
           rm debian-binary control.tar.xz data.tar.xz control.tar.zst data.tar.zst
