@@ -32,6 +32,27 @@ impl Size {
         Self { bytes }
     }
 
+    #[cfg(unix)]
+    pub fn allocated(meta: &Metadata) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+
+        // st_blocks counts 512-byte units, independent of the filesystem block size.
+        meta.blocks().checked_mul(512).map(Self::new)
+    }
+
+    #[cfg(windows)]
+    pub fn allocated(_: &Metadata) -> Option<Self> {
+        None
+    }
+
+    pub fn blocks(&self) -> u64 {
+        self.bytes.div_ceil(KB)
+    }
+
+    pub fn render_blocks(&self, colors: &Colors, width: usize) -> ColoredString {
+        self.paint(colors, format!("{:>width$}", self.blocks()))
+    }
+
     pub fn get_bytes(&self) -> u64 {
         self.bytes
     }

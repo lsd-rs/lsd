@@ -56,7 +56,7 @@ pub struct Cli {
     #[arg(short = 'R', long, conflicts_with = "tree")]
     pub recursive: bool,
 
-    /// Display size in a human readable format, equivalent to `--size default`
+    /// Display size in human-readable units, equivalent to `--size default`
     #[arg(short, long, overrides_with = "size")]
     pub human_readable: bool,
 
@@ -79,6 +79,10 @@ pub struct Cli {
     /// How to display size [default: default]
     #[arg(long, value_name = "MODE", value_parser = ["default", "short", "bytes"], overrides_with = "human_readable")]
     pub size: Option<String>,
+
+    /// Display the allocated size of each file in 1 KiB blocks
+    #[arg(short = 's', long)]
+    pub allocated_size: bool,
 
     /// Display the total size of directories
     #[arg(long)]
@@ -141,7 +145,7 @@ pub struct Cli {
     #[arg(
     long,
     value_delimiter = ',',
-    value_parser = ["permission", "user", "group", "context", "size", "date", "name", "inode", "links", "git"],
+    value_parser = ["permission", "user", "group", "context", "size", "allocated_size", "date", "name", "inode", "links", "git"],
     )]
     pub blocks: Vec<String>,
 

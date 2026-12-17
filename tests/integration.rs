@@ -194,6 +194,60 @@ fn test_list_inode_with_long_ok() {
 
 #[cfg(unix)]
 #[test]
+fn test_allocated_size() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempdir();
+    let data = dir.child("data");
+    data.write_binary(&[1; 16384]).unwrap();
+    let sparse = dir.child("sparse");
+    std::fs::File::create(sparse.path())
+        .unwrap()
+        .set_len(1024 * 1024)
+        .unwrap();
+
+    let data_blocks = data.path().metadata().unwrap().blocks().div_ceil(2);
+    let sparse_blocks = sparse.path().metadata().unwrap().blocks().div_ceil(2);
+    let width = data_blocks.max(sparse_blocks).to_string().len();
+    cmd()
+        .args(["--ignore-config", "-s"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(format!(
+            "{data_blocks:>width$} data\n{sparse_blocks:>width$} sparse\n"
+        ));
+
+    cmd()
+        .current_dir(dir.path())
+        .args([
+            "--ignore-config",
+            "--allocated-size",
+            "--blocks",
+            "name,allocated_size,size",
+            "sparse",
+        ])
+        .assert()
+        .success()
+        .stdout(format!("sparse {sparse_blocks} 1.0 MB\n"));
+}
+
+#[cfg(windows)]
+#[test]
+fn test_allocated_size_unavailable() {
+    let dir = tempdir();
+    dir.child("file").touch().unwrap();
+
+    cmd()
+        .args(["--ignore-config", "-s"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout("- file\n");
+}
+
+#[cfg(unix)]
+#[test]
 fn test_list_broken_link_ok() {
     let dir = tempdir();
     let broken_link = dir.path().join("broken-softlink");
@@ -329,12 +383,12 @@ fn test_dereference_link_broken_link_output() {
         .stdout(predicate::str::starts_with("l????????? ? ? ? ?"));
 
     cmd()
-        .arg("-l")
+        .arg("-ls")
         .arg("-L")
         .arg("--ignore-config")
         .arg(link)
         .assert()
-        .stdout(predicate::str::starts_with("l????????? ? ? ? ?"));
+        .stdout(predicate::str::starts_with("? l????????? ? ? ? ?"));
 }
 
 /// should work both tty available and not
@@ -1118,4 +1172,59 @@ fn test_windows_junction_cwd_lists_contents() {
         .success()
         .stdout(predicate::str::contains("100b.txt"))
         .stdout(predicate::str::contains("⇒").not());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_allocated_size_directory_symlink_semantics() {
+    let dir = tempdir();
+    dir.child("target").child("inside").touch().unwrap();
+    let link = dir.path().join("link");
+    fs::symlink("target", &link).unwrap();
+
+    for args in [&["-s"][..], &["-s", "-L"][..]] {
+        cmd()
+            .args(["--ignore-config", "--color", "never", "--icon", "never"])
+            .args(args)
+            .arg(&link)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("inside"))
+            .stdout(predicate::str::contains("⇒").not());
+    }
+    cmd()
+        .args([
+            "--ignore-config",
+            "-ls",
+            "--color",
+            "never",
+            "--icon",
+            "never",
+        ])
+        .arg(&link)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("⇒"))
+        .stdout(predicate::str::contains("inside").not());
+}
+
+#[test]
+fn test_allocated_size_tree_layouts() {
+    let dir = tempdir();
+    let folder = dir.child("folder");
+    folder.child("file").touch().unwrap();
+    let config = dir.child("config.yaml");
+    config.write_str("layout: tree\n").unwrap();
+    for args in [
+        vec!["--config-file", config.path().to_str().unwrap(), "-s"],
+        vec!["--ignore-config", "--tree", "-s"],
+    ] {
+        cmd()
+            .args(args)
+            .args(["--color", "never", "--icon", "never"])
+            .arg(folder.path())
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("└── file"));
+    }
 }

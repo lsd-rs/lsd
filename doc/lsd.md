@@ -45,7 +45,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Prints help information
 
 `-h`, `--human-readable`
-: Display sizes in human-readable units, equivalent to `--size default`. When used with `--size`, the last option wins. `--classic` still selects bytes.
+: Display sizes in human-readable units, equivalent to `--size default`. When used with `--size`, the last option wins. `--classic` still selects bytes. With `-s`, applies to allocated space.
 
 `--ignore-config`
 : Ignore the configuration file
@@ -80,6 +80,11 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `--namesort`
 : Sort by name
 
+`-s`, `--allocated-size`
+: Display the disk space allocated to each file in 1 KiB blocks, rounded up.
+  Use `-sh` for human-readable units or `-ls` to see both allocated space and logical file size.
+  On Windows, the allocated size is shown as `-`.
+
 `-S`, `--sizesort`
 : Sort by size
 
@@ -102,7 +107,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Natural sort of (version) numbers within text
 
 `--blocks <blocks>...`
-: Specify the blocks that will be displayed and in what order [possible values: permission, user, group, size, date, name, inode, git]
+: Specify the blocks that will be displayed and in what order [possible values: permission, user, group, context, size, allocated_size, date, name, inode, links, git]
 
 `--color <color>...`
 : When to use terminal colours [default: auto]  [possible values: always, auto, never]

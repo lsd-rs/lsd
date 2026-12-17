@@ -50,6 +50,7 @@ pub struct Meta {
     pub owner: Option<Owner>,
     pub file_type: FileType,
     pub size: Option<Size>,
+    pub allocated_size: Option<Size>,
     pub symlink: SymLink,
     pub indicator: Indicator,
     pub inode: Option<INode>,
@@ -92,7 +93,7 @@ impl Meta {
         match self.file_type {
             FileType::Directory { .. } => (),
             FileType::SymLink { is_dir: true } => {
-                if flags.blocks.0.len() > 1 {
+                if flags.blocks.symlink_listing_columns() > 1 {
                     return Ok((None, ExitCode::OK));
                 }
             }
@@ -346,19 +347,8 @@ impl Meta {
 
         let name = Name::new(path, file_type);
 
-        let (inode, links, size, date, owner, permissions_or_attributes, access_control) =
-            match broken_link {
-                true => (None, None, None, None, None, None, None),
-                false => (
-                    Some(INode::from(&metadata)),
-                    Some(Links::from(&metadata)),
-                    Some(Size::from(&metadata)),
-                    Some(Date::from(&metadata)),
-                    Some(owner),
-                    Some(permissions_or_attributes),
-                    Some(AccessControl::for_path(path)),
-                ),
-            };
+        // A failed dereference leaves only the link's own metadata available.
+        let metadata = (!broken_link).then_some(&metadata);
 
         let symlink = if matches!(file_type, FileType::SymLink { .. }) {
             SymLink::from(path)
@@ -367,19 +357,20 @@ impl Meta {
         };
 
         Ok(Self {
-            inode,
-            links,
+            inode: metadata.map(INode::from),
+            links: metadata.map(Links::from),
             path: path.to_path_buf(),
             symlink,
-            size,
-            date,
+            size: metadata.map(Size::from),
+            allocated_size: metadata.and_then(Size::allocated),
+            date: metadata.map(Date::from),
             indicator: Indicator::from(file_type),
-            owner: owner.unwrap_or_default(),
-            permissions_or_attributes: permissions_or_attributes.unwrap_or_default(),
+            owner: metadata.and(owner),
+            permissions_or_attributes: metadata.and(permissions_or_attributes),
             name,
             file_type,
             content: None,
-            access_control,
+            access_control: metadata.map(|_| AccessControl::for_path(path)),
             git_status: None,
         })
     }
