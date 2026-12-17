@@ -24,8 +24,8 @@ fn locale_str() -> String {
 }
 
 fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
+    std::env::var_os(key)
+        .map(|value| value.into_string().unwrap_or_else(|_| "C".to_string()))
         .filter(|value| !value.trim().is_empty())
 }
 
@@ -66,10 +66,9 @@ fn normalize_locale_name(raw: &str) -> String {
 
 /// Finds current locale
 pub fn current_locale() -> Locale {
-    const DEFAULT: Locale = Locale::en_US;
     static CACHE: OnceCell<Locale> = OnceCell::new();
 
-    *CACHE.get_or_init(|| Locale::try_from(locale_str().as_str()).unwrap_or(DEFAULT))
+    *CACHE.get_or_init(|| Locale::try_from(locale_str().as_str()).unwrap_or(Locale::POSIX))
 }
 
 #[cfg(test)]

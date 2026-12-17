@@ -825,6 +825,77 @@ fn test_date_percent_x_honors_lc_time() {
     );
 }
 
+#[test]
+fn test_date_unsafe_locales_fall_back_to_c() {
+    let dir = tempdir();
+    let file = dir.child("sample");
+    file.touch().unwrap();
+    for date in ["+%X", "+%x", "locale"] {
+        let run = |locale: &str| {
+            cmd()
+                .env("LC_ALL", locale)
+                .args([
+                    "-l",
+                    "--icon",
+                    "never",
+                    "--color",
+                    "never",
+                    "--date",
+                    date,
+                    "--ignore-config",
+                ])
+                .arg(file.path())
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone()
+        };
+        let expected = run("C");
+        for locale in ["fa_IR.UTF-8", "my_MM.UTF-8", "not_a_locale"] {
+            assert_eq!(run(locale), expected, "{locale} {date}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_non_unicode_lc_all_falls_back_to_c_without_using_lang() {
+    use std::os::unix::ffi::OsStringExt;
+    assert_percent_x_contains(
+        &["LC_ALL=", "LC_TIME=en_US.UTF-8", "LANG=en_US.UTF-8"],
+        "2023-10-15 05:18:32 PM",
+    );
+    let dir = tempdir();
+    let file = dir.child("sample");
+    file.touch().unwrap();
+    assert!(
+        std::process::Command::new("touch")
+            .args(["-t", "202310151718.32"])
+            .arg(file.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    cmd()
+        .env("LC_ALL", std::ffi::OsString::from_vec(vec![0xff]))
+        .env("LC_TIME", "en_US.UTF-8")
+        .args([
+            "-l",
+            "--icon",
+            "never",
+            "--color",
+            "never",
+            "--date",
+            "+%Y-%m-%d %X",
+            "--ignore-config",
+        ])
+        .arg(file.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2023-10-15 17:18:32"));
+}
+
 #[cfg(unix)]
 fn assert_percent_x_contains(env: &[&str], expected: &str) {
     let dir = tempdir();
