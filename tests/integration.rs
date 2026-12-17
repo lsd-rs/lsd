@@ -758,17 +758,20 @@ fn test_date_custom_format_supports_padding() {
 #[test]
 fn test_all_directory() {
     let dir = tempdir();
-    dir.child("subdir-one").touch().unwrap();
-    dir.child("subdir-two").touch().unwrap();
+    dir.child("target/subdir-one").touch().unwrap();
+    dir.child("target/subdir-two").touch().unwrap();
 
     cmd()
+        .current_dir(dir.path())
         .arg("-a")
         .arg("-d")
         .arg("--ignore-config")
-        .arg(dir.path())
+        .arg("--color=never")
+        .arg("--icon=never")
+        .arg("target")
         .assert()
-        .stdout(predicate::str::contains("subdir-one").not())
-        .stdout(predicate::str::contains("subdir-two").not());
+        .success()
+        .stdout("target\n");
 }
 
 #[test]
@@ -778,10 +781,13 @@ fn test_multiple_files() {
     dir.child("two").touch().unwrap();
 
     cmd()
+        .current_dir(dir.path())
         .arg("--ignore-config")
-        .arg(dir.path().join("one"))
-        .arg(dir.path().join("two"))
+        .arg("--color=never")
+        .arg("--icon=never")
+        .arg("-1")
+        .args(["one", "two"])
         .assert()
-        .stdout(predicate::str::is_match("one").unwrap().count(1))
-        .stdout(predicate::str::is_match("two").unwrap().count(1));
+        .success()
+        .stdout("one\ntwo\n");
 }
