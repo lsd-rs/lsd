@@ -2,6 +2,7 @@ name: Release artifacts
 
 on:
   push:
+    branches: [main]
     tags: ['v[0-9]*', 'V[0-9]*', '[0-9]*']
   workflow_dispatch:
 
@@ -92,7 +93,7 @@ jobs:
         echo "DPKG_ARCH=${DPKG_ARCH}" >> "$GITHUB_OUTPUT"
         # DPKG version?
         unset DPKG_VERSION ; if [[ $REF_TAG =~ ^[vV]?[0-9].* ]]; then DPKG_VERSION=${REF_TAG/#[vV]/} ; fi
-        if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then DPKG_VERSION=0.0.0-ci; fi
+        if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -z "$REF_TAG" ]; then DPKG_VERSION=0.0.0-ci; fi
         echo "DPKG_VERSION=${DPKG_VERSION}" >> "$GITHUB_OUTPUT"
         # DPKG base name/conflicts?
         DPKG_BASENAME=${PROJECT_NAME}
@@ -242,7 +243,7 @@ jobs:
         if-no-files-found: error
     - name: Publish
       uses: softprops/action-gh-release@v3
-      if: github.event_name == 'push' && steps.vars.outputs.DEPLOY == 'true'
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && steps.vars.outputs.DEPLOY == 'true'
       with:
         files: |
           ${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_NAME }}
@@ -261,4 +262,3 @@ jobs:
           identifier: lsd-rs.lsd
           installers-regex: 'pc-windows-msvc\.zip$'
           token: ${{ secrets.WINGET_TOKEN }}
-
