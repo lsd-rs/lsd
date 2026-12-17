@@ -842,7 +842,9 @@ fn test_date_custom_format_supports_nanos_with_length() {
         .arg(dir.path())
         .assert()
         .stdout(
-            predicate::str::is_match("testDateFormat\\.[0-9]{3}")
+            // Chrono uses the active locale's decimal separator for `%.3f`.
+            // Accept all three supported separators, including `٫` in ps_AF.
+            predicate::str::is_match("testDateFormat[.,٫][0-9]{3}")
                 .unwrap()
                 .count(2),
         );
