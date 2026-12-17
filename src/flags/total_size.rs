@@ -35,7 +35,6 @@ impl Configurable<Self> for TotalSize {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::TotalSize;
 

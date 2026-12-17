@@ -24,7 +24,12 @@ impl Sorting {
     pub fn configure_from(cli: &Cli, config: &Config) -> Self {
         let column = SortColumn::configure_from(cli, config);
         let order = SortOrder::configure_from(cli, config);
-        let dir_grouping = DirGrouping::configure_from(cli, config);
+        // GNU ls does not group directories when -f is present and sorting is disabled.
+        let dir_grouping = if cli.no_sort_all && column == SortColumn::None {
+            DirGrouping::None
+        } else {
+            DirGrouping::configure_from(cli, config)
+        };
         Self {
             column,
             order,
@@ -55,7 +60,9 @@ impl Configurable<Self> for SortColumn {
     fn from_cli(cli: &Cli) -> Option<Self> {
         let sort = cli.sort.as_deref();
 
-        if cli.namesort || sort == Some("name") {
+        if cli.f_selects_sort {
+            Some(Self::None)
+        } else if cli.namesort || sort == Some("name") {
             Some(Self::Name)
         } else if cli.timesort || sort == Some("time") {
             Some(Self::Time)
@@ -67,7 +74,7 @@ impl Configurable<Self> for SortColumn {
             Some(Self::Version)
         } else if cli.gitsort || sort == Some("git") {
             Some(Self::GitStatus)
-        } else if cli.no_sort || cli.no_sort_all || sort == Some("none") {
+        } else if cli.no_sort || sort == Some("none") {
             Some(Self::None)
         } else {
             None
@@ -181,7 +188,6 @@ impl Configurable<Self> for DirGrouping {
 
 #[cfg(test)]
 mod test_sort_column {
-    use clap::Parser;
 
     use super::SortColumn;
 
@@ -431,7 +437,6 @@ mod test_sort_column {
 
 #[cfg(test)]
 mod test_sort_order {
-    use clap::Parser;
 
     use super::SortOrder;
 
@@ -502,7 +507,6 @@ mod test_sort_order {
 
 #[cfg(test)]
 mod test_dir_grouping {
-    use clap::Parser;
 
     use super::DirGrouping;
 
@@ -613,5 +617,71 @@ mod test_dir_grouping {
         });
         c.classic = Some(true);
         assert_eq!(Some(DirGrouping::None), DirGrouping::from_config(&c));
+    }
+}
+
+#[cfg(test)]
+mod test_f_precedence {
+    use super::{DirGrouping, SortColumn, Sorting};
+    use crate::{
+        app::Cli,
+        config_file::Config,
+        flags::{Configurable, Display},
+    };
+
+    #[test]
+    fn display_and_sort_are_independent() {
+        let cases: &[(&[&str], Display, SortColumn)] = &[
+            (&["-f", "-t"], Display::All, SortColumn::Time),
+            (&["-t", "-f"], Display::All, SortColumn::None),
+            (&["-ft"], Display::All, SortColumn::Time),
+            (&["-tf"], Display::All, SortColumn::None),
+            (&["-f", "--sort=none"], Display::All, SortColumn::None),
+            (&["--namesort", "-f"], Display::All, SortColumn::None),
+            (&["-f", "--namesort"], Display::All, SortColumn::Name),
+            (&["-A", "-f"], Display::All, SortColumn::None),
+            (&["-f", "-A"], Display::AlmostAll, SortColumn::None),
+            (&["-f", "-A", "-a"], Display::All, SortColumn::None),
+            (&["-a", "-f", "-A"], Display::AlmostAll, SortColumn::None),
+            (&["-f", "-d"], Display::DirectoryOnly, SortColumn::None),
+            (&["-d", "-f"], Display::DirectoryOnly, SortColumn::None),
+        ];
+        let config: Config = serde_yaml::from_str(
+            "display: visible-only\nsorting:\n  column: size\n  dir-grouping: first\n",
+        )
+        .unwrap();
+        for (args, display, column) in cases {
+            let cli =
+                Cli::try_parse_from(std::iter::once("lsd").chain(args.iter().copied())).unwrap();
+            assert_eq!(Display::configure_from(&cli, &config), *display, "{args:?}");
+            let sorting = Sorting::configure_from(&cli, &config);
+            assert_eq!(sorting.column, *column, "{args:?}");
+            assert_eq!(
+                sorting.dir_grouping,
+                if *column == SortColumn::None {
+                    DirGrouping::None
+                } else {
+                    DirGrouping::First
+                },
+                "{args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn grouping_suppressed_only_with_f_and_no_sort() {
+        let config = Config::with_none();
+        for (args, expected) in [
+            (vec!["-f", "--group-dirs=first"], DirGrouping::None),
+            (vec!["--group-directories-first", "-f"], DirGrouping::None),
+            (vec!["-f", "-t", "--group-dirs=last"], DirGrouping::Last),
+            (vec!["-U", "--group-dirs=first"], DirGrouping::First),
+        ] {
+            let cli = Cli::try_parse_from(std::iter::once("lsd").chain(args)).unwrap();
+            assert_eq!(
+                Sorting::configure_from(&cli, &config).dir_grouping,
+                expected
+            );
+        }
     }
 }

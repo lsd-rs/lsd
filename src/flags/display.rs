@@ -30,9 +30,11 @@ impl Configurable<Self> for Display {
     fn from_cli(cli: &Cli) -> Option<Self> {
         if cli.directory_only {
             Some(Self::DirectoryOnly)
+        } else if cli.f_selects_display {
+            Some(Self::All)
         } else if cli.almost_all {
             Some(Self::AlmostAll)
-        } else if cli.all || cli.no_sort_all {
+        } else if cli.all {
             Some(Self::All)
         } else if cli.system_protected {
             #[cfg(windows)]
@@ -58,7 +60,6 @@ impl Configurable<Self> for Display {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::Display;
 

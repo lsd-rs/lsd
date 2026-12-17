@@ -34,7 +34,6 @@ impl Configurable<Self> for Dereference {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::Dereference;
 

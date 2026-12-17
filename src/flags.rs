@@ -170,7 +170,6 @@ where
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::{Display, Flags};
     use crate::app::Cli;

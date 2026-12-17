@@ -55,7 +55,6 @@ impl Configurable<Layout> for Layout {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::Layout;
 

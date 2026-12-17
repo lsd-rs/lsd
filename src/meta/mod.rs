@@ -622,8 +622,6 @@ mod tests {
     }
 
     fn list_names(dir: &Path, argv: &[&str]) -> Vec<String> {
-        use clap::Parser;
-
         let cli = crate::app::Cli::try_parse_from(argv).unwrap();
         let flags =
             crate::flags::Flags::configure_from(&cli, &crate::config_file::Config::with_none())

@@ -40,7 +40,6 @@ impl Configurable<Self> for TruncateOwner {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::TruncateOwner;
 

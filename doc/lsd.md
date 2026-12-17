@@ -155,7 +155,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Do not sort. List entries in directory order
 
 `-f`
-: Do not sort and show hidden entries. Same as `-a -U`
+: Show hidden entries and disable sorting. Later display or sort options override only their respective effect. When sorting remains disabled, directory grouping is also disabled, including grouping from the configuration. Unlike older GNU ls versions, `-f` does not disable `-l` or `--color`.
 
 `-Z` `--context`
 : Display SELinux or SMACK security context
