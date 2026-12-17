@@ -54,7 +54,10 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Provide the config file from a custom location
 
 `-F`, `--classify`
-: Append indicator (one of \*/=>@|) at the end of the file names
+: Append indicator (one of \*/=>@|) at the end of the file names. Overrides an earlier `-p`.
+
+`-p`, `--slash`
+: Append / indicator to directories. Overrides an earlier `-F`.
 
 `-i`, `--inode`
 : Display the index number of each file

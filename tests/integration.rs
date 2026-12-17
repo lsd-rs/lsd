@@ -74,6 +74,62 @@ fn test_list_populated_directory() {
 }
 
 #[test]
+fn test_list_directory_with_slash_indicator() {
+    let dir = tempdir();
+    dir.child("adir").create_dir_all().unwrap();
+    dir.child("bfile").touch().unwrap();
+    cmd()
+        .arg("--ignore-config")
+        .arg("-p")
+        .arg(dir.path())
+        .assert()
+        .stdout(predicate::str::is_match("adir/\nbfile\n$").unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_indicator_precedence_and_directory_symlink() {
+    let dir = tempdir();
+    dir.child("adir").create_dir_all().unwrap();
+    dir.child("bexec").touch().unwrap();
+    std::fs::set_permissions(dir.child("bexec"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::symlink("adir", dir.child("clink")).unwrap();
+
+    for (args, classify) in [
+        (vec!["-F"], true),
+        (vec!["-p"], false),
+        (vec!["-Fp"], false),
+        (vec!["-pF"], true),
+        (vec!["-F", "-p"], false),
+        (vec!["-p", "-F"], true),
+    ] {
+        for dereference in [false, true] {
+            let expected = match (classify, dereference) {
+                (true, false) => "adir/\nbexec*\nclink@\n",
+                (true, true) => "adir/\nbexec*\nclink/\n",
+                (false, false) => "adir/\nbexec\nclink\n",
+                (false, true) => "adir/\nbexec\nclink/\n",
+            };
+            let mut command = cmd();
+            command.args([
+                "--ignore-config",
+                "--color",
+                "never",
+                "--icon",
+                "never",
+                "--no-symlink",
+                "-1",
+            ]);
+            command.args(&args);
+            if dereference {
+                command.arg("-L");
+            }
+            command.arg(dir.path()).assert().success().stdout(expected);
+        }
+    }
+}
+
+#[test]
 fn test_list_almost_all_populated_directory() {
     let dir = tempdir();
     dir.child("one").touch().unwrap();
