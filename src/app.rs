@@ -56,9 +56,9 @@ pub struct Cli {
     #[arg(short = 'R', long, conflicts_with = "tree")]
     pub recursive: bool,
 
-    /// For ls compatibility purposes ONLY, currently set by default
-    #[arg(short, long)]
-    human_readable: bool,
+    /// Display size in a human readable format, equivalent to `--size default`
+    #[arg(short, long, overrides_with = "size")]
+    pub human_readable: bool,
 
     /// Recurse into directories and present the result as a tree
     #[arg(long)]
@@ -77,7 +77,7 @@ pub struct Cli {
     pub permission: Option<String>,
 
     /// How to display size [default: default]
-    #[arg(long, value_name = "MODE", value_parser = ["default", "short", "bytes"])]
+    #[arg(long, value_name = "MODE", value_parser = ["default", "short", "bytes"], overrides_with = "human_readable")]
     pub size: Option<String>,
 
     /// Display the total size of directories
@@ -87,6 +87,10 @@ pub struct Cli {
     /// How to display date [default: date] [possible values: date, locale, relative, +date-time-format]
     #[arg(long, value_parser = validate_date_argument)]
     pub date: Option<String>,
+
+    /// Sort by name
+    #[arg(long, overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort", "no_sort"])]
+    pub namesort: bool,
 
     /// Sort by time modified
     #[arg(short = 't', long)]
@@ -108,17 +112,17 @@ pub struct Cli {
     #[arg(short = 'v', long)]
     pub versionsort: bool,
 
-    /// Sort by TYPE instead of name
+    /// Sort by TYPE instead of the configured default (name, unless configured otherwise)
     #[arg(
         long,
         value_name = "TYPE",
-        value_parser = ["size", "time", "version", "extension", "git", "none"],
-        overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "no_sort"]
+        value_parser = ["name", "size", "time", "version", "extension", "git", "none"],
+        overrides_with_all = ["namesort", "timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "no_sort"]
     )]
     pub sort: Option<String>,
 
     /// Do not sort. List entries in directory order
-    #[arg(short = 'U', long, overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort"])]
+    #[arg(short = 'U', long, overrides_with_all = ["namesort", "timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort"])]
     pub no_sort: bool,
 
     /// Reverse the order of the sort
@@ -199,7 +203,7 @@ pub struct Cli {
 
     /// Print help information
     #[arg(long, action = ArgAction::Help)]
-    help: (),
+    pub help: (),
 }
 
 fn validate_date_argument(arg: &str) -> Result<String, String> {

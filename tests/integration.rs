@@ -759,6 +759,37 @@ fn test_custom_config_file_parsing() {
 }
 
 #[test]
+fn test_missing_custom_config_file_fails_without_panic() {
+    let dir = tempdir();
+
+    cmd()
+        .arg("--config-file")
+        .arg(dir.path().join("does_not_exist.yaml"))
+        .arg(dir.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::starts_with("lsd: "))
+        .stderr(predicate::str::contains("panicked at").not());
+}
+
+#[test]
+fn test_malformed_custom_config_file_fails_without_panic() {
+    let dir = tempdir();
+    dir.child("config.yaml")
+        .write_str("display: bogus")
+        .unwrap();
+
+    cmd()
+        .arg("--config-file")
+        .arg(dir.path().join("config.yaml"))
+        .arg(dir.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::starts_with("lsd: "))
+        .stderr(predicate::str::contains("panicked at").not());
+}
+
+#[test]
 fn test_cannot_access_file_exit_status() {
     let dir = tempdir();
     let does_not_exist = dir.path().join("does_not_exist");
@@ -811,7 +842,9 @@ fn test_date_custom_format_supports_nanos_with_length() {
         .arg(dir.path())
         .assert()
         .stdout(
-            predicate::str::is_match("testDateFormat\\.[0-9]{3}")
+            // Chrono uses the active locale's decimal separator for `%.3f`.
+            // Accept all three supported separators, including `٫` in ps_AF.
+            predicate::str::is_match("testDateFormat[.,٫][0-9]{3}")
                 .unwrap()
                 .count(2),
         );
@@ -915,6 +948,14 @@ fn test_windows_symlink_cwd_lists_contents() {
         .stdout(predicate::str::is_match("(?m)^d.* \\.\\.$").unwrap())
         .stdout(predicate::str::contains("inside"))
         .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    cmd()
+        .current_dir(&link)
+        .args(["-lA", "--system-protected", "--ignore-config"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::is_match(r"(?m)^d.* \.\.?$").unwrap().not());
 
     // `lsd --tree -l` inside a symlinked cwd must traverse and show nested children.
     cmd()
