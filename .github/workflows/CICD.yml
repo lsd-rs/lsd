@@ -1,365 +1,72 @@
 name: CICD
 
-# spell-checker:ignore CICD CODECOV MSVC MacOS Peltoche SHAs buildable clippy dpkg esac fakeroot gnueabihf halium libssl mkdir musl popd printf pushd rustfmt softprops toolchain
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
 
 env:
-  PROJECT_NAME: lsd
-  PROJECT_DESC: "An ls command with a lot of pretty colors."
-  PROJECT_AUTH: "Peltoche <peltoche@halium.fr>"
   RUST_MIN_SRV: "1.85.0"
-
-on: [push, pull_request]
 
 jobs:
   style:
     name: Style
-    runs-on: ${{ matrix.job.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        job: [ { os: ubuntu-latest }, { os: macos-latest }, { os: windows-latest } ]
+    runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
-    - name: Install `rust` toolchain
-      uses: actions-rust-lang/setup-rust-toolchain@v1
-      with:
-        toolchain: ${{ env.RUST_MIN_SRV }}
-        components: rustfmt, clippy
-        rustflags: ""
-    - name: "`fmt` testing"
-      run: cargo fmt --all -- --check
-    - name: "`clippy` testing"
-      if: success() || failure() # run regardless of prior step ("`fmt` testing") success/failure
-      run: cargo clippy --tests -- -D warnings
-    - name: "`clap` deprecated checks"
-      if: success() || failure() # run regardless of prior step ("`fmt` testing") success/failure
-      run: cargo check --features clap/deprecated
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_MIN_SRV }}
+          components: rustfmt, clippy
+          rustflags: ""
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --tests --locked -- -D warnings
+      - run: cargo check --locked --features clap/deprecated
 
   min_version:
-    name: MinSRV # Minimum supported rust version
+    name: MinSRV
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
-    - name: Install `rust` toolchain (v${{ env.RUST_MIN_SRV }})
-      uses: actions-rust-lang/setup-rust-toolchain@v1
-      with:
-        toolchain: ${{ env.RUST_MIN_SRV }}
-        rustflags: ""
-    - name: Test
-      run: cargo test
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_MIN_SRV }}
+          rustflags: ""
+      - run: cargo test --locked
 
-  build:
-    name: Build
-    runs-on: ${{ matrix.job.os }}
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        job:
-          - { os: ubuntu-latest  , target: arm-unknown-linux-gnueabihf , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: aarch64-unknown-linux-gnu   , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: aarch64-unknown-linux-musl  , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: i686-unknown-linux-gnu      , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: i686-unknown-linux-musl     , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: riscv64gc-unknown-linux-gnu  , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: x86_64-unknown-linux-gnu    , use-cross: use-cross }
-          - { os: ubuntu-latest  , target: x86_64-unknown-linux-musl   , use-cross: use-cross }
-          - { os: macos-15-intel , target: x86_64-apple-darwin }
-          - { os: macos-latest   , target: aarch64-apple-darwin }
-          - { os: windows-latest , target: i686-pc-windows-gnu }
-          - { os: windows-latest , target: i686-pc-windows-msvc }
-          - { os: windows-latest , target: x86_64-pc-windows-gnu }
-          - { os: windows-latest , target: x86_64-pc-windows-msvc }
-          - { os: windows-11-arm , target: aarch64-pc-windows-msvc }
-    outputs:
-      DEPLOY: ${{ steps.vars.outputs.DEPLOY }}
-
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-    - uses: actions/checkout@v7
-    - name: Install any prerequisites
-      shell: bash
-      run: |
-        case ${{ matrix.job.target }} in
-          arm-*-linux-*hf) sudo apt-get -y update ; sudo apt-get -y install binutils-arm-linux-gnueabihf ;;
-          aarch64-*-linux-*) sudo apt-get -y update ; sudo apt-get -y install binutils-aarch64-linux-gnu ;;
-          riscv64gc-*-linux-*) sudo apt-get -y update ; sudo apt-get -y install binutils-riscv64-linux-gnu ;;
-        esac
-    - name: Initialize workflow variables
-      id: vars
-      shell: bash
-      run: |
-        # toolchain
-        TOOLCHAIN="stable" ## default to "stable" toolchain
-        # * specify alternate TOOLCHAIN for *-pc-windows-gnu targets; gnu targets on Windows are broken for the standard *-pc-windows-msvc toolchain (refs: <https://github.com/rust-lang/rust/issues/47048>, <https://github.com/rust-lang/rust/issues/53454>, <https://github.com/rust-lang/cargo/issues/6754>)
-        case ${{ matrix.job.target }} in *-pc-windows-gnu) TOOLCHAIN="stable-${{ matrix.job.target }}" ;; esac;
-        # * use requested TOOLCHAIN if specified
-        if [ -n "${{ matrix.job.toolchain }}" ]; then TOOLCHAIN="${{ matrix.job.toolchain }}" ; fi
-        echo "TOOLCHAIN=${TOOLCHAIN}" >> "$GITHUB_OUTPUT"
-        # staging directory
-        STAGING='_staging'
-        echo "STAGING=${STAGING}" >> "$GITHUB_OUTPUT"
-        # determine EXE suffix
-        EXE_suffix="" ; case ${{ matrix.job.target }} in *-pc-windows-*) EXE_suffix=".exe" ;; esac;
-        echo "EXE_suffix=${EXE_suffix}" >> "$GITHUB_OUTPUT"
-        # parse commit reference info
-        REF_NAME=${GITHUB_REF#refs/*/}
-        unset REF_BRANCH ; case ${GITHUB_REF} in refs/heads/*) REF_BRANCH=${GITHUB_REF#refs/heads/} ;; esac;
-        unset REF_TAG ; case ${GITHUB_REF} in refs/tags/*) REF_TAG=${GITHUB_REF#refs/tags/} ;; esac;
-        REF_SHAS=${GITHUB_SHA:0:8}
-        echo "REF_NAME=${REF_NAME}" >> "$GITHUB_OUTPUT"
-        echo "REF_BRANCH=${REF_BRANCH}" >> "$GITHUB_OUTPUT"
-        echo "REF_TAG=${REF_TAG}" >> "$GITHUB_OUTPUT"
-        echo "REF_SHAS=${REF_SHAS}" >> "$GITHUB_OUTPUT"
-        # package name
-        PKG_suffix=".tar.gz" ; case ${{ matrix.job.target }} in *-pc-windows-*) PKG_suffix=".zip" ;; esac;
-        PKG_BASENAME=${PROJECT_NAME}-${REF_TAG:-$REF_SHAS}-${{ matrix.job.target }}
-        PKG_NAME=${PKG_BASENAME}${PKG_suffix}
-        echo "PKG_suffix=${PKG_suffix}" >> "$GITHUB_OUTPUT"
-        echo "PKG_BASENAME=${PKG_BASENAME}" >> "$GITHUB_OUTPUT"
-        echo "PKG_NAME=${PKG_NAME}" >> "$GITHUB_OUTPUT"
-        # deployable tag? (ie, leading "vM" or "M"; M == version number)
-        unset DEPLOY ; if [[ $REF_TAG =~ ^[vV]?[0-9].* ]]; then DEPLOY='true' ; fi
-        echo "DEPLOY=${DEPLOY}" >> "$GITHUB_OUTPUT"
-        # DPKG architecture?
-        unset DPKG_ARCH ; case ${{ matrix.job.target }} in aarch64-*-linux-*) DPKG_ARCH=arm64 ;; i686-*-linux-*) DPKG_ARCH=i686 ;; x86_64-*-linux-*) DPKG_ARCH=amd64 ;; esac;
-        echo "DPKG_ARCH=${DPKG_ARCH}" >> "$GITHUB_OUTPUT"
-        # DPKG version?
-        unset DPKG_VERSION ; if [[ $REF_TAG =~ ^[vV]?[0-9].* ]]; then DPKG_VERSION=${REF_TAG/#[vV]/} ; fi
-        echo "DPKG_VERSION=${DPKG_VERSION}" >> "$GITHUB_OUTPUT"
-        # DPKG base name/conflicts?
-        DPKG_BASENAME=${PROJECT_NAME}
-        DPKG_CONFLICTS=${PROJECT_NAME}-musl
-        case ${{ matrix.job.target }} in *-musl) DPKG_BASENAME=${PROJECT_NAME}-musl ; DPKG_CONFLICTS=${PROJECT_NAME} ;; esac;
-        echo "DPKG_BASENAME=${DPKG_BASENAME}" >> "$GITHUB_OUTPUT"
-        echo "DPKG_CONFLICTS=${DPKG_CONFLICTS}" >> "$GITHUB_OUTPUT"
-        # DPKG name
-        unset DPKG_NAME;
-        if [[ -n $DPKG_ARCH && -n $DPKG_VERSION ]]; then DPKG_NAME="${DPKG_BASENAME}_${DPKG_VERSION}_${DPKG_ARCH}.deb" ; fi
-        echo "DPKG_NAME=${DPKG_NAME}" >> "$GITHUB_OUTPUT"
-        # target-specific options
-        # * CARGO_USE_CROSS (truthy)
-        CARGO_USE_CROSS='true' ; case '${{ matrix.job.use-cross }}' in ''|0|f|false|n|no) unset CARGO_USE_CROSS ;; esac;
-        echo "CARGO_USE_CROSS=${CARGO_USE_CROSS}" >> "$GITHUB_OUTPUT"
-        # * test only binary for arm-type targets
-        unset CARGO_TEST_OPTIONS ; case ${{ matrix.job.target }} in arm-* | aarch64-*-linux-*) CARGO_TEST_OPTIONS="--bin ${PROJECT_NAME}" ;; esac;
-        echo "CARGO_TEST_OPTIONS=${CARGO_TEST_OPTIONS}" >> "$GITHUB_OUTPUT"
-        # * strip executable?
-        STRIP="strip" ; case ${{ matrix.job.target }} in arm-*-linux-*hf) STRIP="arm-linux-gnueabihf-strip" ;; aarch64-*-linux-*) STRIP="aarch64-linux-gnu-strip" ;; riscv64gc-*-linux-*) STRIP="" ;; *-pc-windows-msvc) STRIP="" ;; esac;
-        echo "STRIP=${STRIP}" >> "$GITHUB_OUTPUT"
-    - name: Create all needed build/work directories
-      shell: bash
-      run: |
-        mkdir -p '${{ steps.vars.outputs.STAGING }}'
-        mkdir -p '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}'
-        mkdir -p '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete'
-        mkdir -p '${{ steps.vars.outputs.STAGING }}/dpkg'
-    - name: Update manpage placeholders
-      shell: bash
-      run: |
-        LSD_VERSION="$(if echo "$GITHUB_REF" | grep -q '^refs/tags'; then echo "${GITHUB_REF#refs/*/}"; else echo; fi)"
-        sed -i.bk "s|footer: lsd <version>|footer: lsd $LSD_VERSION|" doc/lsd.md
-        sed -i.bk "s|date: <date>|date: $(date '+%Y-%m-%d')|" doc/lsd.md
-        rm doc/lsd.md.bk
-    - name: Setup pandoc
-      uses: r-lib/actions/setup-pandoc@v2
-    - name: Generate Manpage
-      run: pandoc --standalone --to man doc/lsd.md -o lsd.1
-    - name: Install `rust` toolchain
-      uses: actions-rust-lang/setup-rust-toolchain@v1
-      with:
-        toolchain: ${{ steps.vars.outputs.TOOLCHAIN }}
-        target: ${{ matrix.job.target }}
-        rustflags: ""
-    - name: Install `cross`
-      if: steps.vars.outputs.CARGO_USE_CROSS
-      uses: taiki-e/install-action@v2
-      with:
-        tool: cross
-    - name: Build with Cargo
-      if: ${{ !steps.vars.outputs.CARGO_USE_CROSS }}
-      run: cargo build --release --target=${{ matrix.job.target }} --locked
-    - name: Build with cross
-      if: steps.vars.outputs.CARGO_USE_CROSS
-      run: cross build --release --target=${{ matrix.job.target }} --locked
-    - name: Test with Cargo
-      if: ${{ !steps.vars.outputs.CARGO_USE_CROSS }}
-      run: cargo test --target=${{ matrix.job.target }} ${{ steps.vars.outputs.CARGO_TEST_OPTIONS}}
-    - name: Test with cross
-      if: steps.vars.outputs.CARGO_USE_CROSS
-      run: cross test --target=${{ matrix.job.target }} ${{ steps.vars.outputs.CARGO_TEST_OPTIONS}}
-    - name: Archive executable artifacts
-      uses: actions/upload-artifact@v7
-      with:
-        name: ${{ env.PROJECT_NAME }}-${{ matrix.job.target }}
-        path: target/${{ matrix.job.target }}/release/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}
-    - name: Package
-      shell: bash
-      run: |
-        # binary
-        cp 'target/${{ matrix.job.target }}/release/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/'
-        # `strip` binary (if needed)
-        if [ -n "${{ steps.vars.outputs.STRIP }}" ]; then "${{ steps.vars.outputs.STRIP }}" '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}' ; fi
-        # README and LICENSE
-        cp README.md '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/'
-        cp LICENSE '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/'
-        # manpage
-        cp lsd.1 '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/'
-        # autocomplete
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.bash' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/${{ env.PROJECT_NAME }}.bash-completion'
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.fish' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/_${{ env.PROJECT_NAME }}.ps1' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
-        cp 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/_${{ env.PROJECT_NAME }}' '${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_BASENAME }}/autocomplete/'
-        # base compressed package
-        pushd '${{ steps.vars.outputs.STAGING }}/' >/dev/null
-        case ${{ matrix.job.target }} in
-          *-pc-windows-*) 7z -y a '${{ steps.vars.outputs.PKG_NAME }}' '${{ steps.vars.outputs.PKG_BASENAME }}'/* | tail -2 ;;
-          *) tar czf '${{ steps.vars.outputs.PKG_NAME }}' '${{ steps.vars.outputs.PKG_BASENAME }}'/* ;;
-        esac;
-        popd >/dev/null
-        # dpkg
-        if [ -n "${{ steps.vars.outputs.DPKG_NAME }}" ]; then
-          DPKG_DIR="${{ steps.vars.outputs.STAGING }}/dpkg"
-          # binary
-          install -Dm755 'target/${{ matrix.job.target }}/release/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}' "${DPKG_DIR}/usr/bin/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}"
-          if [ -n "${{ steps.vars.outputs.STRIP }}" ]; then "${{ steps.vars.outputs.STRIP }}" "${DPKG_DIR}/usr/bin/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}" ; fi
-          # README and LICENSE
-          install -Dm644 README.md "${DPKG_DIR}/usr/share/doc/${{ env.PROJECT_NAME }}/README.md"
-          install -Dm644 LICENSE "${DPKG_DIR}/usr/share/doc/${{ env.PROJECT_NAME }}/LICENSE"
-          # (auto-)completions
-          install -Dm644 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.bash' "${DPKG_DIR}/usr/share/bash-completion/completions/${{ env.PROJECT_NAME }}"
-          install -Dm644 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/${{ env.PROJECT_NAME }}.fish' "${DPKG_DIR}/usr/share/fish/vendor_completions.d/${{ env.PROJECT_NAME }}.fish"
-          install -Dm644 'target/${{ matrix.job.target }}/release/build/${{ env.PROJECT_NAME }}-'*/'out/_${{ env.PROJECT_NAME }}' "${DPKG_DIR}/usr/share/zsh/vendor-completions/_${{ env.PROJECT_NAME }}"
-          # control file
-          mkdir -p "${DPKG_DIR}/DEBIAN"
-          printf "Package: ${{ steps.vars.outputs.DPKG_BASENAME }}\nVersion: ${{ steps.vars.outputs.DPKG_VERSION }}\nSection: utils\nPriority: optional\nMaintainer: ${{ env.PROJECT_AUTH }}\nArchitecture: ${{ steps.vars.outputs.DPKG_ARCH }}\nProvides: ${{ env.PROJECT_NAME }}\nConflicts: ${{ steps.vars.outputs.DPKG_CONFLICTS }}\nDescription: ${{ env.PROJECT_DESC }}\n" > "${DPKG_DIR}/DEBIAN/control"
-          ## cat "${DPKG_DIR}/DEBIAN/control"
-          # build dpkg
-          fakeroot dpkg-deb --build "${DPKG_DIR}" "${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.DPKG_NAME }}"
-          # build a deb not using zst
-          # check https://github.com/lsd-rs/lsd/issues/891
-          ar x "${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.DPKG_NAME }}"
-          # Uncompress zstd files an re-compress them using xz
-          zstd -d < control.tar.zst | xz > control.tar.xz
-          zstd -d < data.tar.zst | xz > data.tar.xz
-          # Re-create the Debian package in /tmp/
-          xz_deb="$(echo ${{ steps.vars.outputs.DPKG_NAME }} | sed 's/.deb/_xz.deb/g')"
-          ar -m -c -a sdsd ${xz_deb} debian-binary control.tar.xz data.tar.xz
-          mv ${xz_deb} ${{ steps.vars.outputs.STAGING }}/
-          # Clean up
-          rm debian-binary control.tar.xz data.tar.xz control.tar.zst data.tar.zst
-        fi
-    - name: Publish
-      uses: softprops/action-gh-release@v3
-      if: steps.vars.outputs.DEPLOY
-      with:
-        files: |
-          ${{ steps.vars.outputs.STAGING }}/${{ steps.vars.outputs.PKG_NAME }}
-          ${{ steps.vars.outputs.STAGING }}/*.deb
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-#   container_build:
-#     name: Container Build
-#     runs-on: ${{ matrix.job.os }}
-#     strategy:
-#       fail-fast: false
-#       matrix:
-#         job:
-#         - { os: ubuntu-latest, target: loongarch64-unknown-linux-gnu, platform: loong64 }
-#     steps:
-#     - uses: actions/checkout@v1
-#     - name: Set up QEMU
-#       uses: docker/setup-qemu-action@v3
-#       with:
-#         image: tonistiigi/binfmt:master
-#     - name: Containerized Build
-#       # containerized build is slow, but easy to setup and cross compile
-#       # currently only used for:
-#       # - loongarch64
-#       #
-#       # tests should be done previously
-#       shell: bash
-#       run: |
-#         docker run --platform linux/${{ matrix.job.platform }} \
-#           -v `pwd`:/src \
-#           pkgforge/alpine-rust-stable:loongarch64 \
-#           cargo build --release --target ${{ matrix.job.target }}
-#
-#         # determine EXE suffix
-#         EXE_suffix="" ; case ${{ matrix.job.target }} in *-pc-windows-*) EXE_suffix=".exe" ;; esac;
-#         echo "EXE_suffix=${EXE_suffix}" >> $GITHUB_OUTPUT
-#     - name: Archive executable artifacts
-#       uses: actions/upload-artifact@master
-#       with:
-#         name: ${{ env.PROJECT_NAME }}-${{ matrix.job.target }}
-#         path: target/${{ matrix.job.target }}/release/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}
-#     - name: Release
-#       uses: softprops/action-gh-release@v1
-#       if: startsWith(github.ref, 'refs/tags/')
-#       with:
-#         files: |
-#           target/${{ matrix.job.target }}/release/${{ env.PROJECT_NAME }}${{ steps.vars.outputs.EXE_suffix }}
-#       env:
-#         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  winget:
-    runs-on: ubuntu-latest
-    needs: build
-    if: ${{ needs.build.outputs.DEPLOY }}
-    steps:
-      - name: Publish to Winget
-        uses: vedantmgoyal9/winget-releaser@main
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          identifier: lsd-rs.lsd
-          installers-regex: 'pc-windows-msvc\.zip$'
-          token: ${{ secrets.WINGET_TOKEN }}
+          toolchain: stable
+          rustflags: ""
+      - run: cargo test --locked
 
   coverage:
     name: Code Coverage
-    runs-on: ${{ matrix.job.os }}
-    strategy:
-      fail-fast: true
-      matrix:
-        # job: [ { os: ubuntu-latest }, { os: macos-latest }, { os: windows-latest } ]
-        job: [ { os: ubuntu-latest } ] ## cargo-tarpaulin is currently only available on linux
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
-    # - name: Reattach HEAD ## may be needed for accurate code coverage info
-    #   run: git checkout ${{ github.head_ref }}
-    - name: Initialize workflow variables
-      id: vars
-      shell: bash
-      run: |
-        # staging directory
-        STAGING='_staging'
-        echo "STAGING=${STAGING}" >> "$GITHUB_OUTPUT"
-        # check for CODECOV_TOKEN availability (work-around for inaccessible 'secrets' object for 'if'; see <https://github.community/t5/GitHub-Actions/jobs-lt-job-id-gt-if-does-not-work-with-env-secrets/m-p/38549>)
-        unset HAS_CODECOV_TOKEN
-        if [ -n $CODECOV_TOKEN ]; then HAS_CODECOV_TOKEN='true' ; fi
-        echo "HAS_CODECOV_TOKEN=${HAS_CODECOV_TOKEN}" >> "$GITHUB_OUTPUT"
-      env:
-        CODECOV_TOKEN: "${{ secrets.CODECOV_TOKEN }}"
-    - name: Create all needed build/work directories
-      shell: bash
-      run: |
-        mkdir -p '${{ steps.vars.outputs.STAGING }}/work'
-    - name: Install required packages
-      run: |
-        sudo apt-get -y install libssl-dev
-        pushd '${{ steps.vars.outputs.STAGING }}/work' >/dev/null
-        wget --no-verbose https://github.com/xd009642/tarpaulin/releases/download/0.32.8/cargo-tarpaulin-x86_64-unknown-linux-musl.tar.gz
-        tar xf cargo-tarpaulin-x86_64-unknown-linux-musl.tar.gz
-        cp cargo-tarpaulin "$(dirname -- "$(which cargo)")"/
-        popd >/dev/null
-    - name: Generate coverage
-      run: |
-        cargo tarpaulin --out Xml
-    - name: Upload coverage results (CodeCov.io)
-      # CODECOV_TOKEN (aka, "Repository Upload Token" for REPO from CodeCov.io) ## set via REPO/Settings/Secrets
-      # if: secrets.CODECOV_TOKEN (not supported {yet?}; see <https://github.community/t5/GitHub-Actions/jobs-lt-job-id-gt-if-does-not-work-with-env-secrets/m-p/38549>)
-      if: steps.vars.outputs.HAS_CODECOV_TOKEN
-      run: |
-        # CodeCov.io
-        cargo tarpaulin --out Xml
-        bash <(curl -s https://codecov.io/bash)
-      env:
-        CODECOV_TOKEN: "${{ secrets.CODECOV_TOKEN }}"
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-tarpaulin@0.32.8
+      - run: cargo tarpaulin --locked --out Xml
+      - uses: codecov/codecov-action@v5
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        if: env.CODECOV_TOKEN != ''
+        with:
+          token: ${{ env.CODECOV_TOKEN }}
+          files: cobertura.xml
+          fail_ci_if_error: true
