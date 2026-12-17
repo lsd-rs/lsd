@@ -233,7 +233,7 @@ impl Meta {
     }
 
     fn calculate_total_file_size(path: &Path) -> u64 {
-        let metadata = path.symlink_metadata();
+        let metadata = path_metadata(path);
         let metadata = match metadata {
             Ok(meta) => meta,
             Err(err) => {
@@ -275,7 +275,7 @@ impl Meta {
         dereference: bool,
         permission_flag: PermissionFlag,
     ) -> io::Result<Self> {
-        let mut metadata = path.symlink_metadata()?;
+        let mut metadata = path_metadata(path)?;
         let mut symlink_meta = None;
         let mut broken_link = false;
         if metadata.file_type().is_symlink() {
@@ -360,11 +360,17 @@ impl Meta {
                 ),
             };
 
+        let symlink = if matches!(file_type, FileType::SymLink { .. }) {
+            SymLink::from(path)
+        } else {
+            SymLink::default()
+        };
+
         Ok(Self {
             inode,
             links,
             path: path.to_path_buf(),
-            symlink: SymLink::from(path),
+            symlink,
             size,
             date,
             indicator: Indicator::from(file_type),
@@ -377,6 +383,43 @@ impl Meta {
             git_status: None,
         })
     }
+}
+
+#[cfg(windows)]
+fn should_dereference_path(path: &Path) -> bool {
+    // On Windows, `symlink_metadata` opens reparse points directly even for
+    // `.`, `..`, drive-relative paths (`C:`), and paths ending in a separator
+    // or `.` component, whereas Unix `lstat` always resolves those to the
+    // underlying directory. `Path::components` strips trailing separators and
+    // non-leading `.` components, so check raw bytes for those forms.
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let verbatim =
+        matches!(path.components().next(), Some(Component::Prefix(p)) if p.kind().is_verbatim());
+    if bytes.ends_with(b"\\")
+        || bytes.ends_with(b"\\.")
+        || (!verbatim && (bytes.ends_with(b"/") || bytes.ends_with(b"/.")))
+    {
+        return true;
+    }
+
+    matches!(
+        path.components().next_back(),
+        Some(Component::CurDir | Component::ParentDir | Component::RootDir | Component::Prefix(_))
+    )
+}
+
+fn path_metadata(path: &Path) -> io::Result<std::fs::Metadata> {
+    #[cfg(windows)]
+    if should_dereference_path(path) {
+        let metadata = path.metadata()?;
+        // Windows can normalize the directory suffix away before opening the path.
+        if !metadata.is_dir() {
+            return Err(ErrorKind::NotADirectory.into());
+        }
+        return Ok(metadata);
+    }
+
+    path.symlink_metadata()
 }
 
 #[cfg(test)]
@@ -480,6 +523,111 @@ mod tests {
             .expect("failed to write all bytes to file");
 
         assert!(Meta::calculate_total_file_size(path_file.as_path()) == 100);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_should_dereference_path() {
+        use super::should_dereference_path;
+        use std::path::Path;
+
+        for path in [
+            ".",
+            ".\\",
+            "./",
+            "..",
+            "..\\",
+            "../",
+            ".\\..",
+            "sym\\.",
+            "sym/.",
+            "sym\\..",
+            "sym/..",
+            "sym\\sub\\..",
+            "sym\\",
+            "sym/",
+            "C:",
+            "C:.",
+            "C:..",
+            "C:\\",
+            "C:sym\\",
+            "\\",
+            "\\\\server\\share",
+            "\\\\?\\C:\\dir\\sym\\",
+        ] {
+            assert!(
+                should_dereference_path(Path::new(path)),
+                "expected `{path}` to be dereferenced"
+            );
+        }
+
+        for path in [
+            "",
+            "sym",
+            ".\\sym",
+            "C:\\dir\\sym",
+            "C:sym",
+            "\\\\?\\C:\\dir\\sym",
+            "\\\\?\\C:\\dir\\sym/",
+            "\\\\?\\C:\\dir\\sym/.",
+            "sym.",
+            "sym..",
+            ".sym",
+            "..sym",
+            "sym\\..\\sym",
+        ] {
+            assert!(
+                !should_dereference_path(Path::new(path)),
+                "expected `{path}` not to be dereferenced"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_from_path_dereferences_directory_symlink_with_dot_or_separator() {
+        use super::FileType;
+        use std::path::PathBuf;
+
+        let tmp_dir = tempdir().expect("failed to create temp dir");
+        let target = tmp_dir.path().join("target");
+        std::fs::create_dir_all(target.join("sub")).expect("failed to create target dir");
+        File::create(target.join("file")).expect("failed to create target file");
+        let link = tmp_dir.path().join("link");
+        std::os::windows::fs::symlink_dir(&target, &link)
+            .expect("failed to create directory symlink");
+
+        let bare = Meta::from_path(&link, false, PermissionFlag::Disable).unwrap();
+        assert_eq!(bare.file_type, FileType::SymLink { is_dir: true });
+        assert!(bare.symlink.symlink_string().is_some());
+
+        let followed = Meta::from_path(&link, true, PermissionFlag::Disable).unwrap();
+        assert_eq!(followed.file_type, FileType::Directory { uid: false });
+        assert!(followed.symlink.symlink_string().is_none());
+
+        for suffix in ["file\\", "file/", "file\\."] {
+            assert!(Meta::from_path(&target.join(suffix), false, PermissionFlag::Disable).is_err());
+        }
+
+        let with_backslash = PathBuf::from(format!("{}\\", link.display()));
+        let with_slash = PathBuf::from(format!("{}/", link.display()));
+        let with_dot = link.join(".");
+        let via_parent = link.join("sub").join("..");
+
+        for path in [with_backslash, with_slash, with_dot, via_parent] {
+            let meta = Meta::from_path(&path, false, PermissionFlag::Disable).unwrap();
+            assert_eq!(
+                meta.file_type,
+                FileType::Directory { uid: false },
+                "expected `{}` to resolve as a directory",
+                path.display()
+            );
+            assert!(
+                meta.symlink.symlink_string().is_none(),
+                "expected `{}` not to carry a symlink target",
+                path.display()
+            );
+        }
     }
 
     fn list_names(dir: &Path, argv: &[&str]) -> Vec<String> {
