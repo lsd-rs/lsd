@@ -32,6 +32,27 @@ impl Size {
         Self { bytes }
     }
 
+    #[cfg(unix)]
+    pub fn allocated(meta: &Metadata) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+
+        // st_blocks counts 512-byte units, independent of the filesystem block size.
+        meta.blocks().checked_mul(512).map(Self::new)
+    }
+
+    #[cfg(windows)]
+    pub fn allocated(_: &Metadata) -> Option<Self> {
+        None
+    }
+
+    pub fn blocks(&self) -> u64 {
+        self.bytes.div_ceil(KB)
+    }
+
+    pub fn render_blocks(&self, colors: &Colors, width: usize) -> ColoredString {
+        self.paint(colors, format!("{:>width$}", self.blocks()))
+    }
+
     pub fn get_bytes(&self) -> u64 {
         self.bytes
     }
@@ -45,13 +66,20 @@ impl Size {
             return Unit::Byte;
         }
 
+        // Match GNU ls -h unit boundaries: above 1023 of the current unit,
+        // rounding up would reach 1024. Keep our own rounding for display.
         match self.bytes {
             b if b < KB => Unit::Byte,
-            b if b < MB => Unit::Kilo,
-            b if b < GB => Unit::Mega,
-            b if b < TB => Unit::Giga,
+            b if b <= MB - KB => Unit::Kilo,
+            b if b <= GB - MB => Unit::Mega,
+            b if b <= TB - GB => Unit::Giga,
             _ => Unit::Tera,
         }
+    }
+
+    /// The value shown for this size in the given unit, e.g. "4.0" or "420".
+    fn scaled_value(&self, unit_size: u64) -> String {
+        self.format_size(((self.bytes as f64 / unit_size as f64) * 10.0).round() / 10.0)
     }
 
     pub fn render(
@@ -73,7 +101,7 @@ impl Size {
             ColoredString::new(Colors::default_style(), left_pad),
             val_content,
         ];
-        if flags.size != SizeFlag::Short {
+        if flags.size == SizeFlag::Default {
             strings.push(ColoredString::new(Colors::default_style(), " ".into()));
         }
         strings.push(unit_content);
@@ -111,10 +139,10 @@ impl Size {
 
         match unit {
             Unit::Byte => self.bytes.to_string(),
-            Unit::Kilo => self.format_size(((self.bytes as f64 / KB as f64) * 10.0).round() / 10.0),
-            Unit::Mega => self.format_size(((self.bytes as f64 / MB as f64) * 10.0).round() / 10.0),
-            Unit::Giga => self.format_size(((self.bytes as f64 / GB as f64) * 10.0).round() / 10.0),
-            Unit::Tera => self.format_size(((self.bytes as f64 / TB as f64) * 10.0).round() / 10.0),
+            Unit::Kilo => self.scaled_value(KB),
+            Unit::Mega => self.scaled_value(MB),
+            Unit::Giga => self.scaled_value(GB),
+            Unit::Tera => self.scaled_value(TB),
         }
     }
 
@@ -297,6 +325,33 @@ mod test {
         assert_eq!(size.unit_string(&flags), "TB");
         flags.size = SizeFlag::Short;
         assert_eq!(size.unit_string(&flags), "T");
+    }
+
+    #[test]
+    fn adjacent_bytes_at_gnu_ls_unit_promotion_boundaries() {
+        // First byte displayed in the higher unit by GNU ls -lh.
+        for (first_promoted, lower, upper, lower_short, upper_short) in [
+            (1_024, "B", "KB", "B", "K"),
+            (1_047_553, "KB", "MB", "K", "M"),
+            (1_072_693_249, "MB", "GB", "M", "G"),
+            (1_098_437_885_953, "GB", "TB", "G", "T"),
+        ] {
+            for (bytes, value, default_unit, short_unit) in [
+                (first_promoted - 1, "1023", lower, lower_short),
+                (first_promoted, "1.0", upper, upper_short),
+            ] {
+                let size = Size::new(bytes);
+                let mut flags = Flags::default();
+                assert_eq!(size.value_string(&flags), value, "{bytes} bytes");
+                assert_eq!(size.unit_string(&flags), default_unit, "{bytes} bytes");
+                flags.size = SizeFlag::Short;
+                assert_eq!(size.value_string(&flags), value, "{bytes} bytes");
+                assert_eq!(size.unit_string(&flags), short_unit, "{bytes} bytes");
+                flags.size = SizeFlag::Bytes;
+                assert_eq!(size.value_string(&flags), bytes.to_string());
+                assert_eq!(size.unit_string(&flags), "");
+            }
+        }
     }
 
     #[test]

@@ -13,6 +13,7 @@ use std::fs;
 use std::process::exit;
 
 include!("src/app.rs");
+include!("src/completion.rs");
 
 fn main() {
     let outdir = std::env::var_os("SHELL_COMPLETIONS_DIR")
@@ -21,7 +22,10 @@ fn main() {
 
     fs::create_dir_all(&outdir).unwrap();
 
-    let mut app = Cli::command();
+    let target_unix = std::env::var("CARGO_CFG_TARGET_FAMILY")
+        .map(|families| families.split(',').any(|family| family == "unix"))
+        .unwrap_or(false);
+    let mut app = completion_command(target_unix);
     let bin_name = "lsd";
     generate_to(Bash, &mut app, bin_name, &outdir).expect("Failed to generate Bash completions");
     generate_to(Fish, &mut app, bin_name, &outdir).expect("Failed to generate Fish completions");

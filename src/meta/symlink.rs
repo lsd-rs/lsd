@@ -3,7 +3,7 @@ use crate::flags::Flags;
 use std::fs::read_link;
 use std::path::Path;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SymLink {
     target: Option<String>,
     valid: bool,

@@ -38,14 +38,14 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-X`, `--extensionsort`
 : Sort by file extension
 
-`--git`
+`-g`, `--git`
 : Display git status. Directory git status is a reduction of included file statuses (recursively).
 
 `--help`
 : Prints help information
 
 `-h`, `--human-readable`
-: For ls compatibility purposes ONLY, currently set by default
+: Display sizes in human-readable units, equivalent to `--size default`. When used with `--size`, the last option wins. `--classic` still selects bytes. With `-s`, applies to allocated space.
 
 `--ignore-config`
 : Ignore the configuration file
@@ -54,7 +54,10 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Provide the config file from a custom location
 
 `-F`, `--classify`
-: Append indicator (one of \*/=>@|) at the end of the file names
+: Append indicator (one of \*/=>@|) at the end of the file names. Overrides an earlier `-p`.
+
+`-p`, `--slash`
+: Append / indicator to directories. Overrides an earlier `-F`.
 
 `-i`, `--inode`
 : Display the index number of each file
@@ -62,8 +65,14 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-l`, `--long`
 : Display extended file metadata as a table
 
+`-n`, `--numeric-uid-gid`, `--numeric`
+: Display a long listing with numeric user and group IDs on Unix
+
 `--no-symlink`
 : Do not display symlink target
+
+`--generate-config`
+: Generate default configuration file and print to stdout
 
 `-1`, `--oneline`
 : Display one entry per line
@@ -73,6 +82,14 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `-r`, `--reverse`
 : Reverse the order of the sort
+
+`--namesort`
+: Sort by name
+
+`-s`, `--allocated-size`
+: Display the disk space allocated to each file in 1 KiB blocks, rounded up.
+  Use `-sh` for human-readable units or `-ls` to see both allocated space and logical file size.
+  On Windows, the allocated size is shown as `-`.
 
 `-S`, `--sizesort`
 : Sort by size
@@ -89,11 +106,14 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-V`, `--version`
 : Prints version information
 
+`-G`, `--gitsort`
+: Sort by git status
+
 `-v`, `--versionsort`
 : Natural sort of (version) numbers within text
 
 `--blocks <blocks>...`
-: Specify the blocks that will be displayed and in what order [possible values: permission, user, group, size, date, name, inode, git]
+: Specify the blocks that will be displayed and in what order [possible values: permission, user, group, context, size, allocated_size, date, name, inode, links, git]
 
 `--color <color>...`
 : When to use terminal colours [default: auto]  [possible values: always, auto, never]
@@ -129,7 +149,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : How to display size [default: default]  [possible values: default, short, bytes]
 
 `--sort <WORD>...`
-: Sort by WORD instead of name [possible values: size, time, version, extension, git]
+: Sort by WORD instead of the configured default (name, unless configured otherwise) [possible values: name, size, time, version, extension, git]
 
 `-U`, `--no-sort`
 : Do not sort. List entries in directory order
@@ -148,6 +168,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 
 `--truncate-owner-marker`
 : Truncation marker appended to a truncated user or group name
+
+`--system-protected`
+: Includes files with the Windows system protection flag set. This is the same as `--all` on other platforms
 
 # ARGS
 

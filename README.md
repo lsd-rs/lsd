@@ -82,6 +82,16 @@ And if you want to install the latest `main` branch commit you can do so via:
 cargo install --git https://github.com/lsd-rs/lsd.git --branch main
 ```
 
+### Shell completions
+`lsd` can generate shell completions for Bash, Fish, Zsh, and PowerShell at build time. To write them to a known directory, set `SHELL_COMPLETIONS_DIR` before building or installing from source:
+
+```sh
+mkdir -p completions
+SHELL_COMPLETIONS_DIR="$(pwd)/completions" cargo build --release
+```
+
+This creates `lsd.bash`, `lsd.fish`, `_lsd`, and `_lsd.ps1` in the completions directory. Install the file for your shell according to your shell's completion setup. If `SHELL_COMPLETIONS_DIR` is not set, Cargo's `OUT_DIR` is used during normal Cargo builds.
+
 ### Installing binaries directly
 The [release page](https://github.com/lsd-rs/lsd/releases) includes precompiled binaries for Linux, macOS, and Windows for every release. You can also get the latest binary of the `main` branch from the [GitHub action build artifacts](https://github.com/lsd-rs/lsd/actions?query=branch%3Amain+is%3Asuccess+event%3Apush) (choose the top action and then scroll down to the artifacts section).
 
@@ -112,7 +122,7 @@ In order to tailor `lsd` to your specific needs, you can create any of the follo
 2. `colors.yaml` → [colors sample file here](./doc/samples/colors-sample.yaml)
 3. `icons.yaml` → [icons sample file here](./doc/samples/icons-sample.yaml)
 
-Note that it is _not_ required to have all three of the files present in order for your configuration to be applied. For example, if you [only want to customize the icons](#customization-example), then only [`icons.yaml`](./doc/samples/icons-sample.yaml) needs to be present in the [configuration directory](#config-file-locations); [`config.yaml`](./doc/samples/config-sample.yaml), and [`colors.yaml`](./doc/samples/colors-sample.yaml) do not have to be present in order for your icon modifications to be applied.
+Note that it is _not_ required to have all three files present for your configuration to be applied. For example, if you [only want to customize the icons](#quick-customization-example), only [`icons.yaml`](./doc/samples/icons-sample.yaml) needs to be present in the [configuration directory](#config-file-locations); [`config.yaml`](./doc/samples/config-sample.yaml) and [`colors.yaml`](./doc/samples/colors-sample.yaml) are not required for icon modifications.
 
 ### Config file locations
 > [!TIP]
@@ -132,7 +142,7 @@ On Windows systems, `lsd` will look for configuration files in the following loc
 1. `%USERPROFILE%\.config\lsd`
 2. `%APPDATA%\lsd`
 
-These locations are usually something like `C:\Users\username\AppData\Roaming\lsd\` and `C:\Users\username\.config\lsd\` respectively.
+These locations are usually something like `C:\Users\username\.config\lsd\` and `C:\Users\username\AppData\Roaming\lsd\`, respectively.
 
 ### Quick customization example
 For this example, let's assume you're already content with `lsd`, but there are a few of the default icons that really bug you, and you want to change them to something that suits your needs better. All you have to do is create an `icons.yaml` file in the [configuration directory](#config-file-locations) and configure your custom icon there. Here’s how.
@@ -148,7 +158,7 @@ Both nerd font glyphs and Unicode emojis can be used for icons. The final set of
 > [!NOTE]
 > Aside from the [icon sample file](./doc/samples/icons-sample.yaml), you can also find the default icon set in the source code [here](src/theme/icon.rs).
 
-A short example for each type of icon override is shown below.
+The icons below are examples of each type of override, not the default icons. Their appearance and width depend on your font and terminal.
 
 ```yaml
 name:
@@ -225,7 +235,7 @@ lsd --icon never --ignore-config
 ```
 
 ### Why are there weird (UTF-8) characters in the output?
-`lsd` will always attempt to display the UTF-8 characters in file name, but a `U+FFFD REPLACEMENT CHARACTER`(�) is used to represent the invalid UTF-8 characters. If you are seeing this in your `lsd` output, your filename contains an invalid UTF-8 character.
+`lsd` displays file names as UTF-8 and may use the `U+FFFD REPLACEMENT CHARACTER` (�) for invalid UTF-8. However, seeing this character does not by itself prove the file name contains invalid bytes: it may also be a literal character in the file name or result from another display or decoding issue.
 
 ### Why are the icons showing up strangely?
 Nerd Fonts is moving the code points of the Material Design Icons in version 3.0, so starting from #830, `lsd` is using an updated icon set. If your icons look weird, use fonts that have been patched using [Nerd Fonts v2.3.0](https://github.com/ryanoasis/nerd-fonts/releases/tag/v2.3.3) or later.
