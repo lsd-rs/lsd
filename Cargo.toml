@@ -54,7 +54,7 @@ xdg = "2.5"
 git2 = { version = "0.20", optional = true, default-features = false }
 
 [target.'cfg(unix)'.dependencies]
-users = { version = "0.11.3", package = "uzers" }
+users = { version = "0.12", package = "uzers" }
 xattr = "1"
 
 [target.'cfg(windows)'.dependencies]
@@ -65,6 +65,7 @@ features = ["derive", "wrap_help"]
 version = "4.5.*"
 
 [dev-dependencies]
+clap_complete = "4.5.*"
 assert_cmd = "2"
 assert_fs = "1"
 predicates = "3"

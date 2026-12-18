@@ -62,13 +62,17 @@ pub struct Flags {
     pub date: DateFlag,
     pub dereference: Dereference,
     pub display: Display,
+    pub system_protected: bool,
     pub display_indicators: Indicators,
     pub icons: Icons,
     pub ignore_globs: IgnoreGlobs,
     pub layout: Layout,
+    #[cfg(unix)]
+    pub numeric_uid_gid: bool,
     pub no_symlink: NoSymlink,
     pub recursion: Recursion,
     pub size: SizeFlag,
+    pub human_readable: bool,
     pub permission: PermissionFlag,
     pub sorting: Sorting,
     pub total_size: TotalSize,
@@ -87,14 +91,20 @@ impl Flags {
     /// This can return an [Error], when either the building of the ignore globs or the parsing of
     /// the recursion depth parameter fails.
     pub fn configure_from(cli: &Cli, config: &Config) -> Result<Self, Error> {
+        let display = Display::configure_from(cli, config);
+        let system_protected = cli.system_protected || display == Display::SystemProtected;
         Ok(Self {
             blocks: Blocks::configure_from(cli, config),
             color: Color::configure_from(cli, config),
             date: DateFlag::configure_from(cli, config),
             dereference: Dereference::configure_from(cli, config),
-            display: Display::configure_from(cli, config),
+            display,
+            system_protected,
             layout: Layout::configure_from(cli, config),
+            #[cfg(unix)]
+            numeric_uid_gid: cli.numeric_uid_gid,
             size: SizeFlag::configure_from(cli, config),
+            human_readable: cli.human_readable,
             permission: PermissionFlag::configure_from(cli, config),
             display_indicators: Indicators::configure_from(cli, config),
             icons: Icons::configure_from(cli, config),
@@ -155,5 +165,86 @@ where
     /// The method to implement the value fetching from environment variables.
     fn from_environment() -> Option<T> {
         None
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use clap::Parser;
+
+    use super::{Display, Flags};
+    use crate::app::Cli;
+    use crate::config_file::Config;
+
+    #[test]
+    fn test_configure_system_protected_cli_combinations() {
+        #[cfg(windows)]
+        let standalone_display = Display::SystemProtected;
+        #[cfg(not(windows))]
+        let standalone_display = Display::All;
+
+        let cases: &[(&[&str], Display, bool)] = &[
+            (&["lsd", "--system-protected"], standalone_display, true),
+            (&["lsd", "--system-protected", "-a"], Display::All, true),
+            (&["lsd", "-a", "--system-protected"], Display::All, true),
+            (
+                &["lsd", "--system-protected", "-A"],
+                Display::AlmostAll,
+                true,
+            ),
+            (
+                &["lsd", "-A", "--system-protected"],
+                Display::AlmostAll,
+                true,
+            ),
+            (
+                &["lsd", "-A", "-a", "--system-protected"],
+                Display::All,
+                true,
+            ),
+            (
+                &["lsd", "-a", "-A", "--system-protected"],
+                Display::AlmostAll,
+                true,
+            ),
+            (
+                &["lsd", "-d", "--system-protected"],
+                Display::DirectoryOnly,
+                true,
+            ),
+            (&["lsd", "-a"], Display::All, false),
+            (&["lsd", "-A"], Display::AlmostAll, false),
+        ];
+
+        let config = Config::with_none();
+        for &(argv, expected_display, expected_sys) in cases {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let flags = Flags::configure_from(&cli, &config).unwrap();
+            assert_eq!(expected_display, flags.display, "argv={argv:?}");
+            assert_eq!(expected_sys, flags.system_protected, "argv={argv:?}");
+        }
+    }
+
+    #[test]
+    fn test_configure_config_system_protected_and_cli_override() {
+        let mut config = Config::with_none();
+        config.display = Some(Display::SystemProtected);
+
+        let cases: &[(&[&str], Display, bool)] = &[
+            (&["lsd"], Display::SystemProtected, true),
+            (&["lsd", "-A"], Display::AlmostAll, false),
+            (
+                &["lsd", "-A", "--system-protected"],
+                Display::AlmostAll,
+                true,
+            ),
+        ];
+
+        for &(argv, expected_display, expected_sys) in cases {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let flags = Flags::configure_from(&cli, &config).unwrap();
+            assert_eq!(expected_display, flags.display, "argv={argv:?}");
+            assert_eq!(expected_sys, flags.system_protected, "argv={argv:?}");
+        }
     }
 }
