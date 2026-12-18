@@ -214,7 +214,7 @@ Here is a guide on how to set up fonts on [macOS](https://github.com/lsd-rs/lsd/
 ### Why are Icons missing or not rendering correctly using PuTTY/KiTTY on Windows?
 First of all, make sure a patched font is available on your local machine and that PuTTY/KiTTY is configured to use that font. If you are not certain what this entails please read the [Prerequisites](#prerequisites).
 
-Please note that there are problems for PuTTY/KiTTY displaying 2 character wide icons which may be the case for the font you configured. To ensure only 1 character wide icons are used by your font, please select a font like [Hack Regular Nerd Font Complete Mono Windows Compatible](https://github.com/ryanoasis/nerd-fonts/blob/master/patched-fonts/Hack/Regular/complete/Hack%20Regular%20Nerd%20Font%20Complete%20Mono%20Windows%20Compatible.ttf) (see [this issue](https://github.com/lsd-rs/lsd/issues/331) for further details).
+Please note that there are problems for PuTTY/KiTTY displaying 2 character wide icons which may be the case for the font you configured. To ensure only 1 character wide icons are used by your font, please select a font like [Hack Nerd Font Mono](https://github.com/ryanoasis/nerd-fonts/blob/master/patched-fonts/Hack/HackNerdFontMono-Regular.ttf) (see [this issue](https://github.com/lsd-rs/lsd/issues/331) for further details).
 
 ### Why is the first character of a folder/file getting trimmed?
 > [!NOTE]
