@@ -158,4 +158,68 @@ mod test_truncate {
     fn test_no_truncation_when_shorter_multibyte() {
         assert_eq!("é", truncate("é", Some(2), Some("…".to_string())));
     }
+
+    #[test]
+    fn test_multibyte_exact_limit_and_unlimited() {
+        assert_eq!("é组", truncate("é组", Some(2), Some("…".into())));
+        assert_eq!("é组", truncate("é组", None, Some("…".into())));
+    }
+
+    #[test]
+    fn test_zero_limit() {
+        assert_eq!("…", truncate("组", Some(0), Some("…".into())));
+        assert_eq!("", truncate("组", Some(0), None));
+        assert_eq!("", truncate("", Some(0), Some("…".into())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_numeric_ids_bypass_truncation() {
+        use super::{Cache, Owner};
+        use crate::Flags;
+        use crate::color::Colors;
+        use crate::flags::color::ThemeOption;
+
+        let owner = Owner {
+            user: 12345,
+            group: 67890,
+        };
+        let colors = Colors::new(ThemeOption::NoColor);
+        let cache = Cache::default();
+        let mut flags = Flags {
+            numeric_uid_gid: true,
+            ..Flags::default()
+        };
+        flags.truncate_owner.after = Some(1);
+        flags.truncate_owner.marker = Some("…".into());
+        assert_eq!(
+            "12345",
+            owner.render_user(&colors, &cache, &flags).content()
+        );
+        assert_eq!(
+            "67890",
+            owner.render_group(&colors, &cache, &flags).content()
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_user_and_group_multibyte_boundaries() {
+        use super::{Cache, Owner};
+        use crate::Flags;
+        use crate::color::Colors;
+        use crate::flags::color::ThemeOption;
+
+        let owner = Owner::new("é名".into(), "组名员".into());
+        let colors = Colors::new(ThemeOption::NoColor);
+        let cache = Cache::default();
+        let mut flags = Flags::default();
+        flags.truncate_owner.after = Some(2);
+        flags.truncate_owner.marker = Some("…".into());
+        assert_eq!("é名", owner.render_user(&colors, &cache, &flags).content());
+        assert_eq!(
+            "组名…",
+            owner.render_group(&colors, &cache, &flags).content()
+        );
+    }
 }
