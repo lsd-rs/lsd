@@ -104,9 +104,9 @@ impl ByType {
             pipe: "\u{1f4e9}".into(),
             socket: "\u{1f4ec}".into(),
             executable: "\u{1f3d7} ".into(),
-            symlink_dir: "\u{1f5c2}".into(),
+            symlink_dir: "\u{1f5c2}\u{fe0f}".into(),
             symlink_file: "\u{1f516}".into(),
-            device_char: "\u{1f5a8}".into(),
+            device_char: "\u{1f5a8}\u{fe0f}".into(),
             device_block: "\u{1f4bd}".into(),
             special: "\u{1f4df}".into(),
         }
@@ -791,6 +791,27 @@ filetype:
 
     fn check_partial_yaml(def: &IconTheme, yaml: &IconTheme) {
         assert_eq!(def.filetype.dir, yaml.filetype.dir,);
+    }
+
+    #[test]
+    fn test_unicode_icons_have_equal_width() {
+        use unicode_width::UnicodeWidthStr;
+
+        let icons = IconTheme::unicode().filetype;
+        for icon in [
+            icons.dir,
+            icons.file,
+            icons.pipe,
+            icons.socket,
+            icons.executable,
+            icons.symlink_dir,
+            icons.symlink_file,
+            icons.device_char,
+            icons.device_block,
+            icons.special,
+        ] {
+            assert_eq!(icon.width(), 2, "{icon:?}");
+        }
     }
 
     #[test]
