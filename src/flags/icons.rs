@@ -162,7 +162,6 @@ impl Default for IconSeparator {
 
 #[cfg(test)]
 mod test_icon_option {
-    use clap::Parser;
 
     use super::IconOption;
 
@@ -265,7 +264,6 @@ mod test_icon_option {
 
 #[cfg(test)]
 mod test_icon_theme {
-    use clap::Parser;
 
     use super::IconTheme;
 

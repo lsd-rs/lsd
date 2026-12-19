@@ -547,6 +547,21 @@ fn test_show_folder_of_symlink_for_long_multi() {
 }
 
 #[test]
+fn test_no_sort_all_shows_hidden_entries() {
+    let dir = tempdir();
+    dir.child(".hidden").touch().unwrap();
+    dir.child("visible").touch().unwrap();
+    cmd()
+        .arg("-f")
+        .arg("-1")
+        .arg("--ignore-config")
+        .arg(dir.path())
+        .assert()
+        .stdout(predicate::str::contains(".hidden"))
+        .stdout(predicate::str::contains("visible"));
+}
+
+#[test]
 fn test_version_sort() {
     let dir = tempdir();
     dir.child("0.3.7").touch().unwrap();
@@ -1308,4 +1323,74 @@ fn test_allocated_size_tree_layouts() {
             .success()
             .stdout(predicate::str::contains("└── file"));
     }
+}
+
+#[test]
+fn test_f_preserves_display_and_sort_independently() {
+    let dir = tempdir();
+    dir.child("z-last").touch().unwrap();
+    dir.child(".hidden").touch().unwrap();
+    dir.child("a-first").touch().unwrap();
+    for (args, show_dots, sorted) in [
+        (vec!["-f", "-t"], true, false),
+        (vec!["-t", "-f"], true, false),
+        (vec!["-ft"], true, false),
+        (vec!["-tf"], true, false),
+        (vec!["-f", "--sort=none"], true, false),
+        (vec!["--namesort", "-f"], true, false),
+        (vec!["-A", "-f"], true, false),
+        (vec!["-f", "-A"], false, false),
+        (vec!["-f", "--namesort"], true, true),
+    ] {
+        let result = cmd()
+            .args(["--ignore-config", "-1", "--icon=never", "--color=never"])
+            .args(&args)
+            .arg(dir.path())
+            .assert()
+            .success();
+        let output = std::str::from_utf8(&result.get_output().stdout).unwrap();
+        let lines: Vec<_> = output.lines().collect();
+        assert!(lines.contains(&".hidden"), "{args:?}: {output}");
+        assert_eq!(
+            lines.contains(&".") && lines.contains(&".."),
+            show_dots,
+            "{args:?}: {output}"
+        );
+        if sorted {
+            assert!(
+                lines.iter().position(|s| *s == "a-first")
+                    < lines.iter().position(|s| *s == "z-last"),
+                "{args:?}: {output}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_f_keeps_long_and_color_options() {
+    let dir = tempdir();
+    dir.child(".hidden").touch().unwrap();
+    let result = cmd()
+        .args([
+            "--ignore-config",
+            "-f",
+            "-l",
+            "--color=always",
+            "--icon=never",
+        ])
+        .arg(dir.path())
+        .assert()
+        .success();
+    let output = std::str::from_utf8(&result.get_output().stdout).unwrap();
+    assert!(output.contains(".hidden"));
+    assert!(
+        output.contains("\x1b["),
+        "color should stay enabled: {output:?}"
+    );
+    assert!(
+        output
+            .lines()
+            .any(|line| line.contains(".hidden") && line.split_whitespace().count() > 1),
+        "long layout should stay enabled: {output:?}"
+    );
 }

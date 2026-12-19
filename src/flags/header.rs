@@ -31,7 +31,6 @@ impl Configurable<Self> for Header {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::Header;
 

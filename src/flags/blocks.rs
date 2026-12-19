@@ -239,7 +239,6 @@ impl TryFrom<&str> for Block {
 
 #[cfg(test)]
 mod test_blocks {
-    use clap::Parser;
 
     use super::Block;
     use super::Blocks;

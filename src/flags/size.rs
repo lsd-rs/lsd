@@ -68,7 +68,6 @@ impl Configurable<Self> for SizeFlag {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::SizeFlag;
 

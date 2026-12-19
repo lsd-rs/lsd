@@ -531,7 +531,6 @@ mod tests {
     use crate::meta::{FileType, Name};
     use crate::{flags, sort};
     use assert_fs::prelude::*;
-    use clap::Parser;
     use std::path::Path;
     use tempfile::tempdir;
 

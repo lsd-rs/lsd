@@ -69,7 +69,6 @@ impl Configurable<Self> for PermissionFlag {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::PermissionFlag;
 

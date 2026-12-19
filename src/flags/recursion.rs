@@ -92,7 +92,6 @@ impl Default for Recursion {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
     use clap::error::ErrorKind;
 
     use super::Recursion;

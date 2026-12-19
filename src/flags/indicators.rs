@@ -52,7 +52,6 @@ impl Configurable<Self> for Indicators {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::Indicators;
 
