@@ -104,6 +104,18 @@ pub fn expand_home<P: AsRef<Path>>(path: P) -> Option<PathBuf> {
     })
 }
 
+#[cfg(not(windows))]
+fn append_xdg_config_path(paths: &mut Vec<PathBuf>, home_available: bool, xdg: Option<PathBuf>) {
+    // xdg 2.x required a home directory even when XDG_CONFIG_HOME was set.
+    if home_available {
+        if let Some(path) = xdg.map(|p| p.join("lsd")) {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+}
+
 impl Config {
     /// This constructs a Config struct with all None
     pub fn with_none() -> Self {
@@ -176,16 +188,29 @@ impl Config {
         #[cfg(not(windows))]
         use xdg::BaseDirectories;
 
-        [
+        let paths: Vec<_> = [
             dirs::home_dir().map(|h| h.join(".config")),
             dirs::config_dir(),
-            #[cfg(not(windows))]
-            BaseDirectories::with_prefix("").get_config_home(),
         ]
         .iter()
         .filter_map(|p| p.as_ref().map(|p| p.join("lsd")))
-        .collect::<Vec<_>>()
-        .into_iter()
+        .collect();
+
+        #[cfg(not(windows))]
+        let paths = {
+            let mut paths = paths;
+            // Match the home lookup used internally by xdg 2.x, which differs
+            // from dirs::home_dir() for some environment and passwd entries.
+            #[allow(deprecated)]
+            let home_available = std::env::home_dir().is_some();
+            append_xdg_config_path(
+                &mut paths,
+                home_available,
+                BaseDirectories::with_prefix("").get_config_home(),
+            );
+            paths
+        };
+        paths.into_iter()
     }
 }
 
@@ -379,6 +404,39 @@ mod tests {
     use crate::flags::layout::Layout;
     use crate::flags::size::SizeFlag;
     use crate::flags::sorting::{DirGrouping, SortColumn};
+
+    #[cfg(not(windows))]
+    #[test]
+    fn xdg_fallback_requires_home_even_with_absolute_xdg_config_home() {
+        use super::append_xdg_config_path;
+        use std::path::PathBuf;
+
+        let mut paths = Vec::new();
+        append_xdg_config_path(&mut paths, false, Some(PathBuf::from("/xdg")));
+        assert!(paths.is_empty());
+        append_xdg_config_path(&mut paths, true, Some(PathBuf::from("/xdg")));
+        assert_eq!(paths, [PathBuf::from("/xdg/lsd")]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn xdg_fallback_does_not_repeat_an_earlier_candidate() {
+        use super::append_xdg_config_path;
+        use std::path::PathBuf;
+
+        let mut paths = vec![
+            PathBuf::from("/home/.config/lsd"),
+            PathBuf::from("/xdg/lsd"),
+        ];
+        append_xdg_config_path(&mut paths, true, Some(PathBuf::from("/xdg")));
+        assert_eq!(
+            paths,
+            [
+                PathBuf::from("/home/.config/lsd"),
+                PathBuf::from("/xdg/lsd")
+            ]
+        );
+    }
 
     #[test]
     fn test_read_default() {
