@@ -28,13 +28,23 @@ pub struct Cli {
     #[arg(long, value_name = "THEME", value_parser = ["fancy", "unicode"])]
     pub icon_theme: Option<String>,
 
-    /// Append indicator (one of */=>@|) at the end of the file names
-    #[arg(short = 'F', long = "classify")]
+    /// Append indicator (one of */=>@|) at the end of file names; overrides -p
+    #[arg(short = 'F', long = "classify", overrides_with = "slash")]
     pub indicators: bool,
+
+    /// Append / indicator to directories; overrides -F
+    #[arg(short = 'p', long)]
+    pub slash: bool,
 
     /// Display extended file metadata as a table
     #[arg(short, long)]
+    #[cfg_attr(unix, arg(default_value_if("numeric_uid_gid", "true", "true")))]
     pub long: bool,
+
+    /// Display extended file metadata with numeric user and group IDs
+    #[cfg(unix)]
+    #[arg(short = 'n', long, visible_alias = "numeric")]
+    pub numeric_uid_gid: bool,
 
     /// Ignore the configuration file
     #[arg(long)]
@@ -56,9 +66,9 @@ pub struct Cli {
     #[arg(short = 'R', long, conflicts_with = "tree")]
     pub recursive: bool,
 
-    /// For ls compatibility purposes ONLY, currently set by default
-    #[arg(short, long)]
-    human_readable: bool,
+    /// Display size in human-readable units, equivalent to `--size default`
+    #[arg(short, long, overrides_with = "size")]
+    pub human_readable: bool,
 
     /// Recurse into directories and present the result as a tree
     #[arg(long)]
@@ -77,8 +87,12 @@ pub struct Cli {
     pub permission: Option<String>,
 
     /// How to display size [default: default]
-    #[arg(long, value_name = "MODE", value_parser = ["default", "short", "bytes"])]
+    #[arg(long, value_name = "MODE", value_parser = ["default", "short", "bytes"], overrides_with = "human_readable")]
     pub size: Option<String>,
+
+    /// Display the allocated size of each file in 1 KiB blocks
+    #[arg(short = 's', long)]
+    pub allocated_size: bool,
 
     /// Display the total size of directories
     #[arg(long)]
@@ -87,6 +101,10 @@ pub struct Cli {
     /// How to display date [default: date] [possible values: date, locale, relative, +date-time-format]
     #[arg(long, value_parser = validate_date_argument)]
     pub date: Option<String>,
+
+    /// Sort by name
+    #[arg(long, overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort", "no_sort"])]
+    pub namesort: bool,
 
     /// Sort by time modified
     #[arg(short = 't', long)]
@@ -108,17 +126,17 @@ pub struct Cli {
     #[arg(short = 'v', long)]
     pub versionsort: bool,
 
-    /// Sort by TYPE instead of name
+    /// Sort by TYPE instead of the configured default (name, unless configured otherwise)
     #[arg(
         long,
         value_name = "TYPE",
-        value_parser = ["size", "time", "version", "extension", "git", "none"],
-        overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "no_sort"]
+        value_parser = ["name", "size", "time", "version", "extension", "git", "none"],
+        overrides_with_all = ["namesort", "timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "no_sort"]
     )]
     pub sort: Option<String>,
 
     /// Do not sort. List entries in directory order
-    #[arg(short = 'U', long, overrides_with_all = ["timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort"])]
+    #[arg(short = 'U', long, overrides_with_all = ["namesort", "timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort"])]
     pub no_sort: bool,
 
     /// Reverse the order of the sort
@@ -137,7 +155,7 @@ pub struct Cli {
     #[arg(
     long,
     value_delimiter = ',',
-    value_parser = ["permission", "user", "group", "context", "size", "date", "name", "inode", "links", "git"],
+    value_parser = ["permission", "user", "group", "context", "size", "allocated_size", "date", "name", "inode", "links", "git"],
     )]
     pub blocks: Vec<String>,
 
@@ -203,7 +221,7 @@ pub struct Cli {
 
     /// Print help information
     #[arg(long, action = ArgAction::Help)]
-    help: (),
+    pub help: (),
 }
 
 fn validate_date_argument(arg: &str) -> Result<String, String> {

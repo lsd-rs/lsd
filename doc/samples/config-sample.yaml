@@ -2,14 +2,15 @@
 # == Classic ==
 # This is a shorthand to override some of the options to be backwards compatible
 # with `ls`. It affects the "color"->"when", "sorting"->"dir-grouping", "date"
-# and "icons"->"when" options.
+# and "icons"->"when" options. It will also use POSIX symlink arrows when the
+# symlink-arrow configuration is left unset.
 # Possible values: false, true
 classic: false
 
 # == Blocks ==
 # This specifies the columns and their order when using the long and the tree
 # layout.
-# Possible values: permission, user, group, context, size, date, name, inode, links, git
+# Possible values: permission, user, group, context, size, allocated_size, date, name, inode, links, git
 blocks:
   - permission
   - user
@@ -71,6 +72,11 @@ icons:
 # Whether to add indicator characters to certain listed files.
 # Possible values: false, true
 indicators: false
+
+# == Slash ==
+# Whether to append a slash to directory names.
+# Possible values: false, true
+slash: false
 
 # == Layout ==
 # Which layout to use. "oneline" might be a bit confusing here and should be

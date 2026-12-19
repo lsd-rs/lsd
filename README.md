@@ -82,6 +82,16 @@ And if you want to install the latest `main` branch commit you can do so via:
 cargo install --git https://github.com/lsd-rs/lsd.git --branch main
 ```
 
+### Shell completions
+`lsd` can generate shell completions for Bash, Fish, Zsh, and PowerShell at build time. To write them to a known directory, set `SHELL_COMPLETIONS_DIR` before building or installing from source:
+
+```sh
+mkdir -p completions
+SHELL_COMPLETIONS_DIR="$(pwd)/completions" cargo build --release
+```
+
+This creates `lsd.bash`, `lsd.fish`, `_lsd`, and `_lsd.ps1` in the completions directory. Install the file for your shell according to your shell's completion setup. If `SHELL_COMPLETIONS_DIR` is not set, Cargo's `OUT_DIR` is used during normal Cargo builds.
+
 ### Installing binaries directly
 The [release page](https://github.com/lsd-rs/lsd/releases) includes precompiled binaries for Linux, macOS, and Windows for every release. You can also get the latest binary of the `main` branch from the [GitHub action build artifacts](https://github.com/lsd-rs/lsd/actions?query=branch%3Amain+is%3Asuccess+event%3Apush) (choose the top action and then scroll down to the artifacts section).
 
@@ -112,7 +122,7 @@ In order to tailor `lsd` to your specific needs you can create any of the follow
 2. `colors.yaml` → [colors sample file here](./doc/samples/colors-sample.yaml)
 3. `icons.yaml` → [icons sample file here](./doc/samples/icons-sample.yaml)
 
-Note that it is _not_ required to have all three of the files present in order for your configuration to be applied. For example, if you [only want to customize the icons](#customization-example) then only [`icons.yaml`](./doc/samples/icons-sample.yaml) needs to be present in the [configuration directory](#config-file-locations); [`config.yaml`](./doc/samples/config-sample.yaml), and [`colors.yaml`](./doc/samples/colors-sample.yaml) do not have to be present in order for your icon modifications to be applied.
+Note that it is _not_ required to have all three of the files present in order for your configuration to be applied. For example, if you [only want to customize the icons](#quick-customization-example) then only [`icons.yaml`](./doc/samples/icons-sample.yaml) needs to be present in the [configuration directory](#config-file-locations); [`config.yaml`](./doc/samples/config-sample.yaml), and [`colors.yaml`](./doc/samples/colors-sample.yaml) do not have to be present in order for your icon modifications to be applied.
 
 ### Config file locations
 > [!TIP]
@@ -204,7 +214,7 @@ Here is a guide on how to set up fonts on [macOS](https://github.com/lsd-rs/lsd/
 ### Why are Icons missing or not rendering correctly using PuTTY/KiTTY on Windows?
 First of all, make sure a patched font is available on your local machine and that PuTTY/KiTTY is configured to use that font. If you are not certain what this entails please read the [Prerequisites](#prerequisites).
 
-Please note that there are problems for PuTTY/KiTTY displaying 2 character wide icons which may be the case for the font you configured. To ensure only 1 character wide icons are used by your font, please select a font like [Hack Regular Nerd Font Complete Mono Windows Compatible](https://github.com/ryanoasis/nerd-fonts/blob/master/patched-fonts/Hack/Regular/complete/Hack%20Regular%20Nerd%20Font%20Complete%20Mono%20Windows%20Compatible.ttf) (see [this issue](https://github.com/lsd-rs/lsd/issues/331) for further details).
+Please note that there are problems for PuTTY/KiTTY displaying 2 character wide icons which may be the case for the font you configured. To ensure only 1 character wide icons are used by your font, please select a font like [Hack Nerd Font Mono](https://github.com/ryanoasis/nerd-fonts/blob/master/patched-fonts/Hack/HackNerdFontMono-Regular.ttf) (see [this issue](https://github.com/lsd-rs/lsd/issues/331) for further details).
 
 ### Why is the first character of a folder/file getting trimmed?
 > [!NOTE]

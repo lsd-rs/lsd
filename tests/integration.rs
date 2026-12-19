@@ -16,6 +16,31 @@ fn test_runs_okay() {
     cmd().assert().success();
 }
 
+#[cfg(unix)]
+#[test]
+fn test_numeric_owner_and_group_in_long_listing() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempdir();
+    let file = dir.child("example");
+    file.touch().unwrap();
+    let metadata = file.path().metadata().unwrap();
+    let uid = metadata.uid().to_string();
+    let gid = metadata.gid().to_string();
+
+    for flag in ["-n", "--numeric", "--numeric-uid-gid"] {
+        let result = cmd()
+            .args(["--ignore-config", flag])
+            .arg(dir.path())
+            .assert()
+            .success();
+        let output = std::str::from_utf8(&result.get_output().stdout).unwrap();
+        let fields: Vec<_> = output.split_whitespace().collect();
+        assert_eq!(&fields[1..3], [uid.as_str(), gid.as_str()]);
+        assert_eq!(fields.last(), Some(&"example"));
+    }
+}
+
 #[test]
 fn test_list_empty_directory() {
     cmd()
@@ -71,6 +96,62 @@ fn test_list_populated_directory() {
         .arg(dir.path())
         .assert()
         .stdout(predicate::str::is_match("one\ntwo\n$").unwrap());
+}
+
+#[test]
+fn test_list_directory_with_slash_indicator() {
+    let dir = tempdir();
+    dir.child("adir").create_dir_all().unwrap();
+    dir.child("bfile").touch().unwrap();
+    cmd()
+        .arg("--ignore-config")
+        .arg("-p")
+        .arg(dir.path())
+        .assert()
+        .stdout(predicate::str::is_match("adir/\nbfile\n$").unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_indicator_precedence_and_directory_symlink() {
+    let dir = tempdir();
+    dir.child("adir").create_dir_all().unwrap();
+    dir.child("bexec").touch().unwrap();
+    std::fs::set_permissions(dir.child("bexec"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::symlink("adir", dir.child("clink")).unwrap();
+
+    for (args, classify) in [
+        (vec!["-F"], true),
+        (vec!["-p"], false),
+        (vec!["-Fp"], false),
+        (vec!["-pF"], true),
+        (vec!["-F", "-p"], false),
+        (vec!["-p", "-F"], true),
+    ] {
+        for dereference in [false, true] {
+            let expected = match (classify, dereference) {
+                (true, false) => "adir/\nbexec*\nclink@\n",
+                (true, true) => "adir/\nbexec*\nclink/\n",
+                (false, false) => "adir/\nbexec\nclink\n",
+                (false, true) => "adir/\nbexec\nclink/\n",
+            };
+            let mut command = cmd();
+            command.args([
+                "--ignore-config",
+                "--color",
+                "never",
+                "--icon",
+                "never",
+                "--no-symlink",
+                "-1",
+            ]);
+            command.args(&args);
+            if dereference {
+                command.arg("-L");
+            }
+            command.arg(dir.path()).assert().success().stdout(expected);
+        }
+    }
 }
 
 #[test]
@@ -190,6 +271,60 @@ fn test_list_inode_with_long_ok() {
         .arg(dir.path())
         .assert()
         .success();
+}
+
+#[cfg(unix)]
+#[test]
+fn test_allocated_size() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempdir();
+    let data = dir.child("data");
+    data.write_binary(&[1; 16384]).unwrap();
+    let sparse = dir.child("sparse");
+    std::fs::File::create(sparse.path())
+        .unwrap()
+        .set_len(1024 * 1024)
+        .unwrap();
+
+    let data_blocks = data.path().metadata().unwrap().blocks().div_ceil(2);
+    let sparse_blocks = sparse.path().metadata().unwrap().blocks().div_ceil(2);
+    let width = data_blocks.max(sparse_blocks).to_string().len();
+    cmd()
+        .args(["--ignore-config", "-s"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(format!(
+            "{data_blocks:>width$} data\n{sparse_blocks:>width$} sparse\n"
+        ));
+
+    cmd()
+        .current_dir(dir.path())
+        .args([
+            "--ignore-config",
+            "--allocated-size",
+            "--blocks",
+            "name,allocated_size,size",
+            "sparse",
+        ])
+        .assert()
+        .success()
+        .stdout(format!("sparse {sparse_blocks} 1.0 MB\n"));
+}
+
+#[cfg(windows)]
+#[test]
+fn test_allocated_size_unavailable() {
+    let dir = tempdir();
+    dir.child("file").touch().unwrap();
+
+    cmd()
+        .args(["--ignore-config", "-s"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout("- file\n");
 }
 
 #[cfg(unix)]
@@ -329,12 +464,19 @@ fn test_dereference_link_broken_link_output() {
         .stdout(predicate::str::starts_with("l????????? ? ? ? ?"));
 
     cmd()
-        .arg("-l")
+        .args(["-lsH", "--ignore-config"])
+        .arg(&link)
+        .assert()
+        .stdout(predicate::str::starts_with("? l????????? ? ? ? ?"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    cmd()
+        .arg("-ls")
         .arg("-L")
         .arg("--ignore-config")
         .arg(link)
         .assert()
-        .stdout(predicate::str::starts_with("l????????? ? ? ? ?"));
+        .stdout(predicate::str::starts_with("? l????????? ? ? ? ?"));
 }
 
 /// should work both tty available and not
@@ -562,6 +704,41 @@ fn test_tree() {
 }
 
 #[test]
+fn test_tree_header() {
+    let tmp = tempdir();
+    tmp.child("parent").create_dir_all().unwrap();
+    tmp.child("parent/child").touch().unwrap();
+
+    let output = cmd()
+        .args([
+            "--tree",
+            "--header",
+            "--blocks",
+            "size,name",
+            "--color",
+            "never",
+            "--icon",
+            "never",
+            "--ignore-config",
+        ])
+        .arg(tmp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(lines.len(), 4, "{stdout}");
+    assert!(lines[0].contains("Size"));
+    assert!(lines[0].contains("Name"));
+    assert!(lines[2].contains("└── parent"));
+    assert!(lines[3].contains("└── child"));
+    let parent_branch = lines[2].chars().position(|c| c == '└').unwrap();
+    let child_branch = lines[3].chars().position(|c| c == '└').unwrap();
+    assert_eq!(child_branch, parent_branch + 4);
+}
+
+#[test]
 fn test_tree_all_not_show_self() {
     let tmp = tempdir();
     tmp.child("one").touch().unwrap();
@@ -658,7 +835,7 @@ fn test_tree_dereference() {
 }
 
 fn cmd() -> Command {
-    Command::cargo_bin(env!("CARGO_PKG_NAME")).unwrap()
+    Command::new(assert_cmd::cargo_bin!())
 }
 
 fn tempdir() -> assert_fs::TempDir {
@@ -765,6 +942,37 @@ fn test_custom_config_file_parsing() {
 }
 
 #[test]
+fn test_missing_custom_config_file_fails_without_panic() {
+    let dir = tempdir();
+
+    cmd()
+        .arg("--config-file")
+        .arg(dir.path().join("does_not_exist.yaml"))
+        .arg(dir.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::starts_with("lsd: "))
+        .stderr(predicate::str::contains("panicked at").not());
+}
+
+#[test]
+fn test_malformed_custom_config_file_fails_without_panic() {
+    let dir = tempdir();
+    dir.child("config.yaml")
+        .write_str("display: bogus")
+        .unwrap();
+
+    cmd()
+        .arg("--config-file")
+        .arg(dir.path().join("config.yaml"))
+        .arg(dir.path())
+        .assert()
+        .failure()
+        .stderr(predicate::str::starts_with("lsd: "))
+        .stderr(predicate::str::contains("panicked at").not());
+}
+
+#[test]
 fn test_cannot_access_file_exit_status() {
     let dir = tempdir();
     let does_not_exist = dir.path().join("does_not_exist");
@@ -817,7 +1025,9 @@ fn test_date_custom_format_supports_nanos_with_length() {
         .arg(dir.path())
         .assert()
         .stdout(
-            predicate::str::is_match("testDateFormat\\.[0-9]{3}")
+            // Chrono uses the active locale's decimal separator for `%.3f`.
+            // Accept all three supported separators, including `٫` in ps_AF.
+            predicate::str::is_match("testDateFormat[.,٫][0-9]{3}")
                 .unwrap()
                 .count(2),
         );
@@ -846,16 +1056,20 @@ fn test_date_custom_format_supports_padding() {
 #[test]
 fn test_all_directory() {
     let dir = tempdir();
-    dir.child("one").touch().unwrap();
-    dir.child("two").touch().unwrap();
+    dir.child("target/subdir-one").touch().unwrap();
+    dir.child("target/subdir-two").touch().unwrap();
 
     cmd()
+        .current_dir(dir.path())
         .arg("-a")
         .arg("-d")
         .arg("--ignore-config")
-        .arg(dir.path())
+        .arg("--color=never")
+        .arg("--icon=never")
+        .arg("target")
         .assert()
-        .stdout(predicate::str::is_match(".").unwrap());
+        .success()
+        .stdout("target\n");
 }
 
 #[test]
@@ -865,8 +1079,281 @@ fn test_multiple_files() {
     dir.child("two").touch().unwrap();
 
     cmd()
-        .arg(dir.path().join("one"))
-        .arg(dir.path().join("two"))
+        .current_dir(dir.path())
+        .arg("--ignore-config")
+        .arg("--color=never")
+        .arg("--icon=never")
+        .arg("-1")
+        .args(["one", "two"])
         .assert()
-        .stdout(predicate::str::is_match(".").unwrap());
+        .success()
+        .stdout("one\ntwo\n");
+}
+
+#[cfg(windows)]
+#[test]
+fn test_windows_symlink_cwd_lists_contents() {
+    let dir = tempdir();
+    let target = dir.path().join("target");
+    dir.child("target/inside").write_str("hello").unwrap();
+    dir.child("target/sub/nested").touch().unwrap();
+
+    let child_link = target.join("child_link");
+    std::os::windows::fs::symlink_file(target.join("inside"), &child_link)
+        .expect("failed to create child file symlink");
+
+    let link = dir.path().join("link");
+    std::os::windows::fs::symlink_dir(&target, &link).expect("failed to create directory symlink");
+
+    // `lsd -l` inside a symlinked cwd must list target contents and keep child symlinks as symlinks.
+    cmd()
+        .current_dir(&link)
+        .arg("-l")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::contains("sub"))
+        .stdout(predicate::str::is_match("(?m)^l.*child_link ⇒").unwrap())
+        .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    // `lsd -a` inside a symlinked cwd must show `.` as a directory, not `. ⇒ target`.
+    cmd()
+        .current_dir(&link)
+        .arg("-a")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^\\.$").unwrap())
+        .stdout(predicate::str::is_match("(?m)^\\.\\.$").unwrap())
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::is_match("(?m)^\\. ⇒").unwrap().not());
+
+    // `lsd -la` inside a symlinked cwd must list `.`, `..`, and contents with `.` as a directory.
+    cmd()
+        .current_dir(&link)
+        .arg("-la")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^d.* \\.$").unwrap())
+        .stdout(predicate::str::is_match("(?m)^d.* \\.\\.$").unwrap())
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    cmd()
+        .current_dir(&link)
+        .args(["-lA", "--system-protected", "--ignore-config"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::is_match(r"(?m)^d.* \.\.?$").unwrap().not());
+
+    // `lsd --tree -l` inside a symlinked cwd must traverse and show nested children.
+    cmd()
+        .current_dir(&link)
+        .arg("--tree")
+        .arg("-l")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^d.* \\.$").unwrap())
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::contains("nested"))
+        .stdout(predicate::str::is_match("(?m)^l.* \\. ⇒").unwrap().not());
+
+    // `lsd -ld` inside a symlinked cwd must show `.` as a directory without `⇒`.
+    cmd()
+        .current_dir(&link)
+        .arg("-ld")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("d"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // `lsd -l ..` and `lsd -la` inside a subdirectory of a symlink must treat `..` as a directory.
+    let sub_via_link = link.join("sub");
+    cmd()
+        .current_dir(&sub_via_link)
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("..")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("inside"))
+        .stdout(predicate::str::contains("sub"))
+        .stdout(predicate::str::is_match("(?m)^l.* \\.\\. ⇒").unwrap().not());
+
+    cmd()
+        .current_dir(&sub_via_link)
+        .arg("-la")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("(?m)^d.* \\.\\.$").unwrap())
+        .stdout(predicate::str::contains("nested"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // From the parent directory, `lsd -l link` (without trailing separator) still shows the link itself,
+    // while `lsd -l link\` and `lsd -l link/` dereference and list the target directory contents.
+    cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("link")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("l"))
+        .stdout(predicate::str::contains("⇒"));
+
+    for with_sep in ["link\\", "link/", "link\\."] {
+        cmd()
+            .current_dir(dir.path())
+            .arg("-l")
+            .arg("--ignore-config")
+            .arg(with_sep)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("inside"))
+            .stdout(predicate::str::contains("sub"))
+            .stdout(predicate::str::is_match("(?m)^l.* child_link ⇒").unwrap())
+            .stdout(predicate::str::is_match("(?m)^l.* link").unwrap().not());
+    }
+
+    // A broken directory symlink with a trailing separator fails with MajorIssue (matching Unix `lstat`).
+    let broken = dir.path().join("broken_dir");
+    std::os::windows::fs::symlink_dir(dir.path().join("missing"), &broken)
+        .expect("failed to create broken directory symlink");
+    let status = cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("broken_dir\\")
+        .status()
+        .unwrap()
+        .code()
+        .unwrap();
+    assert_eq!(status, 2);
+}
+
+#[cfg(windows)]
+#[test]
+fn test_windows_junction_cwd_lists_contents() {
+    let dir = tempdir();
+    let target = dir.path().join("target");
+    dir.child("target/100b.txt")
+        .write_binary(&[b'a'; 100])
+        .unwrap();
+
+    let junc = dir.path().join("junc");
+    let mklink = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junc)
+        .arg(&target)
+        .output()
+        .expect("failed to run mklink /J");
+    assert!(
+        mklink.status.success(),
+        "mklink /J failed: {}",
+        String::from_utf8_lossy(&mklink.stderr)
+    );
+
+    // `lsd -l` inside a junction cwd lists its contents.
+    cmd()
+        .current_dir(&junc)
+        .arg("-l")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("100b.txt"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // `lsd -ld --total-size` inside a junction cwd treats `.` as a directory and totals its contents.
+    cmd()
+        .current_dir(&junc)
+        .arg("-ld")
+        .arg("--total-size")
+        .arg("--ignore-config")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("d"))
+        .stdout(predicate::str::contains("100 B"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    // From parent, `lsd -l junc` shows the junction link, whereas `lsd -l junc\` lists contents.
+    cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("junc")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("l"))
+        .stdout(predicate::str::contains("⇒"));
+
+    cmd()
+        .current_dir(dir.path())
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg("junc\\")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("100b.txt"))
+        .stdout(predicate::str::contains("⇒").not());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_allocated_size_directory_symlink_semantics() {
+    let dir = tempdir();
+    dir.child("target").child("inside").touch().unwrap();
+    let link = dir.path().join("link");
+    fs::symlink("target", &link).unwrap();
+
+    for args in [&["-s"][..], &["-s", "-L"][..]] {
+        cmd()
+            .args(["--ignore-config", "--color", "never", "--icon", "never"])
+            .args(args)
+            .arg(&link)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("inside"))
+            .stdout(predicate::str::contains("⇒").not());
+    }
+    cmd()
+        .args([
+            "--ignore-config",
+            "-ls",
+            "--color",
+            "never",
+            "--icon",
+            "never",
+        ])
+        .arg(&link)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("⇒"))
+        .stdout(predicate::str::contains("inside").not());
+}
+
+#[test]
+fn test_allocated_size_tree_layouts() {
+    let dir = tempdir();
+    let folder = dir.child("folder");
+    folder.child("file").touch().unwrap();
+    let config = dir.child("config.yaml");
+    config.write_str("layout: tree\n").unwrap();
+    for args in [
+        vec!["--config-file", config.path().to_str().unwrap(), "-s"],
+        vec!["--ignore-config", "--tree", "-s"],
+    ] {
+        cmd()
+            .args(args)
+            .args(["--color", "never", "--icon", "never"])
+            .arg(folder.path())
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("└── file"));
+    }
 }

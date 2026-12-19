@@ -4,7 +4,7 @@ use crate::flags::{Display, Flags, HyperlinkOption, Layout};
 use crate::git_theme::GitTheme;
 use crate::icon::Icons;
 use crate::meta::name::DisplayOption;
-use crate::meta::{FileType, Meta, OwnerCache};
+use crate::meta::{FileType, Meta, OwnerCache, Size};
 use std::collections::HashMap;
 use term_grid::{Cell, Direction, Filling, Grid, GridOptions};
 use terminal_size::terminal_size;
@@ -61,7 +61,7 @@ pub fn tree(
 
     let owner_cache = OwnerCache::default();
 
-    for cell in inner_display_tree(
+    let cells = inner_display_tree(
         metas,
         &owner_cache,
         flags,
@@ -71,7 +71,13 @@ pub fn tree(
         (0, ""),
         &padding_rules,
         index,
-    ) {
+    );
+
+    if flags.header.0 && !cells.is_empty() {
+        add_header(flags, &cells, &mut grid);
+    }
+
+    for cell in cells {
         grid.add(cell);
     }
 
@@ -116,7 +122,7 @@ fn inner_display_grid(
         if skip_dirs
             && (matches!(meta.file_type, FileType::Directory { .. })
                 || (matches!(meta.file_type, FileType::SymLink { is_dir: true }))
-                    && flags.blocks.0.len() == 1)
+                    && flags.blocks.symlink_listing_columns() <= 1)
         {
             continue;
         }
@@ -379,16 +385,20 @@ fn get_output(
                 Some(access_control) => access_control.render_context(colors),
                 None => colorize_missing("?"),
             }),
-            Block::Size => {
+            Block::Size | Block::AllocatedSize => {
                 let pad = if Layout::Tree == flags.layout && 0 == tree.0 && 0 == i {
                     None
                 } else {
-                    Some(padding_rules[&Block::SizeValue])
+                    Some(padding_rules[block])
                 };
-                block_vec.push(match &meta.size {
+                block_vec.push(match size_for_block(meta, *block) {
+                    Some(size) if *block == Block::AllocatedSize && !flags.human_readable => {
+                        size.render_blocks(colors, pad.unwrap_or_default())
+                    }
                     Some(size) => size.render(colors, flags, pad),
+                    None if meta.size.is_some() => colorize_missing("-"),
                     None => colorize_missing("?"),
-                })
+                });
             }
             Block::SizeValue => block_vec.push(match &meta.size {
                 Some(size) => size.render_value(colors, flags),
@@ -460,11 +470,22 @@ fn get_visible_width(input: &str, hyperlink: bool) -> usize {
     UnicodeWidthStr::width(input) - nb_invisible_char
 }
 
-fn detect_size_lengths(metas: &[Meta], flags: &Flags) -> usize {
+fn size_for_block(meta: &Meta, block: Block) -> Option<&Size> {
+    match block {
+        Block::AllocatedSize => meta.allocated_size.as_ref(),
+        Block::Size => meta.size.as_ref(),
+        _ => None,
+    }
+}
+
+fn detect_size_lengths(metas: &[Meta], flags: &Flags, block: Block) -> usize {
     let mut max_value_length: usize = 0;
 
     for meta in metas {
-        let value_len = match &meta.size {
+        let value_len = match size_for_block(meta, block) {
+            Some(size) if block == Block::AllocatedSize && !flags.human_readable => {
+                size.blocks().to_string().len()
+            }
             Some(size) => size.value_string(flags).len(),
             None => 0,
         };
@@ -475,7 +496,7 @@ fn detect_size_lengths(metas: &[Meta], flags: &Flags) -> usize {
 
         if Layout::Tree == flags.layout {
             if let Some(subs) = &meta.content {
-                let sub_length = detect_size_lengths(subs, flags);
+                let sub_length = detect_size_lengths(subs, flags, block);
                 if sub_length > max_value_length {
                     max_value_length = sub_length;
                 }
@@ -489,10 +510,10 @@ fn detect_size_lengths(metas: &[Meta], flags: &Flags) -> usize {
 fn get_padding_rules(metas: &[Meta], flags: &Flags) -> HashMap<Block, usize> {
     let mut padding_rules: HashMap<Block, usize> = HashMap::new();
 
-    if flags.blocks.0.contains(&Block::Size) {
-        let size_val = detect_size_lengths(metas, flags);
-
-        padding_rules.insert(Block::SizeValue, size_val);
+    for block in [Block::Size, Block::AllocatedSize] {
+        if flags.blocks.0.contains(&block) {
+            padding_rules.insert(block, detect_size_lengths(metas, flags, block));
+        }
     }
 
     padding_rules
@@ -834,12 +855,43 @@ mod tests {
     }
 
     #[test]
+    fn test_allocated_size_units() {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let file = dir.child("file");
+        file.touch().unwrap();
+        let mut meta = Meta::from_path(file.path(), false, PermissionFlag::Rwx).unwrap();
+        // Three 512-byte sectors round up to two display blocks, but only occupy 1.5 KiB.
+        meta.allocated_size = Some(Size::new(1536));
+        let metas = [meta];
+
+        for (args, expected) in [
+            (vec!["-s"], "2 0 B\n"),
+            (vec!["-sh"], "1.5 KB 0 B\n"),
+            (vec!["-sh", "--size", "bytes"], "2 0\n"),
+            (vec!["--size", "bytes", "-sh"], "1.5 KB 0 B\n"),
+            (vec!["-sh", "--classic"], "1536 0\n"),
+        ] {
+            let cli =
+                Cli::try_parse_from(["lsd", "--blocks", "size"].into_iter().chain(args)).unwrap();
+            let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+            let output = grid(
+                &metas,
+                &flags,
+                &Colors::new(color::ThemeOption::NoColor),
+                &Icons::new(false, IconOption::Never, FlagTheme::Fancy, " ".to_string()),
+                &GitTheme::new(),
+            );
+            assert_eq!(output, expected);
+        }
+    }
+
+    #[test]
     fn test_grid_all_block_headers() {
         let argv = [
             "lsd",
             "--header",
             "--blocks",
-            "permission,user,group,size,date,name,inode,links",
+            "permission,user,group,size,allocated_size,date,name,inode,links",
         ];
         let cli = Cli::try_parse_from(argv).unwrap();
         let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
@@ -867,6 +919,7 @@ mod tests {
         assert!(output.contains("User"));
         assert!(output.contains("Group"));
         assert!(output.contains("Size"));
+        assert!(output.contains("Allocated"));
         assert!(output.contains("Date Modified"));
         assert!(output.contains("Name"));
         assert!(output.contains("INode"));

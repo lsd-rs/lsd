@@ -50,6 +50,7 @@ pub struct Meta {
     pub owner: Option<Owner>,
     pub file_type: FileType,
     pub size: Option<Size>,
+    pub allocated_size: Option<Size>,
     pub symlink: SymLink,
     pub indicator: Indicator,
     pub inode: Option<INode>,
@@ -60,6 +61,21 @@ pub struct Meta {
 }
 
 impl Meta {
+    fn should_skip_entry(
+        display: Display,
+        system_protected: bool,
+        is_hidden: bool,
+        is_system: bool,
+    ) -> bool {
+        match display {
+            // show hidden files, and system protected files only when enabled
+            Display::All | Display::AlmostAll => is_system && !system_protected,
+            // ignore hidden and system protected files
+            Display::VisibleOnly => is_hidden || (is_system && !system_protected),
+            Display::SystemProtected | Display::DirectoryOnly => false,
+        }
+    }
+
     pub fn recurse_into(
         &self,
         depth: usize,
@@ -77,7 +93,7 @@ impl Meta {
         match self.file_type {
             FileType::Directory { .. } => (),
             FileType::SymLink { is_dir: true } => {
-                if flags.blocks.0.len() > 1 {
+                if flags.blocks.symlink_listing_columns() > 1 {
                     return Ok((None, ExitCode::OK));
                 }
             }
@@ -140,12 +156,9 @@ impl Meta {
             #[cfg(not(windows))]
             let is_system = false;
 
-            match flags.display {
-                // show hidden files, but ignore system protected files
-                Display::All | Display::AlmostAll if is_system => continue,
-                // ignore hidden and system protected files
-                Display::VisibleOnly if is_hidden || is_system => continue,
-                _ => {}
+            if Self::should_skip_entry(flags.display, flags.system_protected, is_hidden, is_system)
+            {
+                continue;
             }
 
             let mut entry_meta = match Self::from_path(&path, follow_entries, flags.permission) {
@@ -221,7 +234,7 @@ impl Meta {
     }
 
     fn calculate_total_file_size(path: &Path) -> u64 {
-        let metadata = path.symlink_metadata();
+        let metadata = path_metadata(path);
         let metadata = match metadata {
             Ok(meta) => meta,
             Err(err) => {
@@ -263,7 +276,7 @@ impl Meta {
         dereference: bool,
         permission_flag: PermissionFlag,
     ) -> io::Result<Self> {
-        let mut metadata = path.symlink_metadata()?;
+        let mut metadata = path_metadata(path)?;
         let mut symlink_meta = None;
         let mut broken_link = false;
         if metadata.file_type().is_symlink() {
@@ -334,41 +347,70 @@ impl Meta {
 
         let name = Name::new(path, file_type);
 
-        let (inode, links, size, date, owner, permissions_or_attributes, access_control) =
-            match broken_link {
-                true => (None, None, None, None, None, None, None),
-                false => (
-                    Some(INode::from(&metadata)),
-                    Some(Links::from(&metadata)),
-                    Some(Size::from(&metadata)),
-                    Some(Date::from(&metadata)),
-                    Some(owner),
-                    Some(permissions_or_attributes),
-                    Some(AccessControl::for_path(path)),
-                ),
-            };
+        // A failed dereference leaves only the link's own metadata available.
+        let metadata = (!broken_link).then_some(&metadata);
+
+        let symlink = if !dereference && matches!(file_type, FileType::SymLink { .. }) {
+            SymLink::from(path)
+        } else {
+            SymLink::default()
+        };
 
         Ok(Self {
-            inode,
-            links,
+            inode: metadata.map(INode::from),
+            links: metadata.map(Links::from),
             path: path.to_path_buf(),
-            symlink: if dereference {
-                SymLink::default()
-            } else {
-                SymLink::from(path)
-            },
-            size,
-            date,
+            symlink,
+            size: metadata.map(Size::from),
+            allocated_size: metadata.and_then(Size::allocated),
+            date: metadata.map(Date::from),
             indicator: Indicator::from(file_type),
-            owner: owner.unwrap_or_default(),
-            permissions_or_attributes: permissions_or_attributes.unwrap_or_default(),
+            owner: metadata.and(owner),
+            permissions_or_attributes: metadata.and(permissions_or_attributes),
             name,
             file_type,
             content: None,
-            access_control,
+            access_control: metadata.map(|_| AccessControl::for_path(path)),
             git_status: None,
         })
     }
+}
+
+#[cfg(windows)]
+fn should_dereference_path(path: &Path) -> bool {
+    // On Windows, `symlink_metadata` opens reparse points directly even for
+    // `.`, `..`, drive-relative paths (`C:`), and paths ending in a separator
+    // or `.` component, whereas Unix `lstat` always resolves those to the
+    // underlying directory. `Path::components` strips trailing separators and
+    // non-leading `.` components, so check raw bytes for those forms.
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let verbatim =
+        matches!(path.components().next(), Some(Component::Prefix(p)) if p.kind().is_verbatim());
+    if bytes.ends_with(b"\\")
+        || bytes.ends_with(b"\\.")
+        || (!verbatim && (bytes.ends_with(b"/") || bytes.ends_with(b"/.")))
+    {
+        return true;
+    }
+
+    matches!(
+        path.components().next_back(),
+        Some(Component::CurDir | Component::ParentDir | Component::RootDir | Component::Prefix(_))
+    )
+}
+
+fn path_metadata(path: &Path) -> io::Result<std::fs::Metadata> {
+    #[cfg(windows)]
+    if should_dereference_path(path) {
+        let metadata = path.metadata()?;
+        // Windows can normalize the directory suffix away before opening the path.
+        if !metadata.is_dir() {
+            return Err(ErrorKind::NotADirectory.into());
+        }
+        return Ok(metadata);
+    }
+
+    path.symlink_metadata()
 }
 
 #[cfg(test)]
@@ -379,6 +421,7 @@ mod tests {
     use std::{
         fs::File,
         io::{BufWriter, Write},
+        path::Path,
     };
     use tempfile::tempdir;
 
@@ -471,5 +514,229 @@ mod tests {
             .expect("failed to write all bytes to file");
 
         assert!(Meta::calculate_total_file_size(path_file.as_path()) == 100);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_should_dereference_path() {
+        use super::should_dereference_path;
+        use std::path::Path;
+
+        for path in [
+            ".",
+            ".\\",
+            "./",
+            "..",
+            "..\\",
+            "../",
+            ".\\..",
+            "sym\\.",
+            "sym/.",
+            "sym\\..",
+            "sym/..",
+            "sym\\sub\\..",
+            "sym\\",
+            "sym/",
+            "C:",
+            "C:.",
+            "C:..",
+            "C:\\",
+            "C:sym\\",
+            "\\",
+            "\\\\server\\share",
+            "\\\\?\\C:\\dir\\sym\\",
+        ] {
+            assert!(
+                should_dereference_path(Path::new(path)),
+                "expected `{path}` to be dereferenced"
+            );
+        }
+
+        for path in [
+            "",
+            "sym",
+            ".\\sym",
+            "C:\\dir\\sym",
+            "C:sym",
+            "\\\\?\\C:\\dir\\sym",
+            "\\\\?\\C:\\dir\\sym/",
+            "\\\\?\\C:\\dir\\sym/.",
+            "sym.",
+            "sym..",
+            ".sym",
+            "..sym",
+            "sym\\..\\sym",
+        ] {
+            assert!(
+                !should_dereference_path(Path::new(path)),
+                "expected `{path}` not to be dereferenced"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_from_path_dereferences_directory_symlink_with_dot_or_separator() {
+        use super::FileType;
+        use std::path::PathBuf;
+
+        let tmp_dir = tempdir().expect("failed to create temp dir");
+        let target = tmp_dir.path().join("target");
+        std::fs::create_dir_all(target.join("sub")).expect("failed to create target dir");
+        File::create(target.join("file")).expect("failed to create target file");
+        let link = tmp_dir.path().join("link");
+        std::os::windows::fs::symlink_dir(&target, &link)
+            .expect("failed to create directory symlink");
+
+        let bare = Meta::from_path(&link, false, PermissionFlag::Disable).unwrap();
+        assert_eq!(bare.file_type, FileType::SymLink { is_dir: true });
+        assert!(bare.symlink.symlink_string().is_some());
+
+        let followed = Meta::from_path(&link, true, PermissionFlag::Disable).unwrap();
+        assert_eq!(followed.file_type, FileType::Directory { uid: false });
+        assert!(followed.symlink.symlink_string().is_none());
+
+        for suffix in ["file\\", "file/", "file\\."] {
+            assert!(Meta::from_path(&target.join(suffix), false, PermissionFlag::Disable).is_err());
+        }
+
+        let with_backslash = PathBuf::from(format!("{}\\", link.display()));
+        let with_slash = PathBuf::from(format!("{}/", link.display()));
+        let with_dot = link.join(".");
+        let via_parent = link.join("sub").join("..");
+
+        for path in [with_backslash, with_slash, with_dot, via_parent] {
+            let meta = Meta::from_path(&path, false, PermissionFlag::Disable).unwrap();
+            assert_eq!(
+                meta.file_type,
+                FileType::Directory { uid: false },
+                "expected `{}` to resolve as a directory",
+                path.display()
+            );
+            assert!(
+                meta.symlink.symlink_string().is_none(),
+                "expected `{}` not to carry a symlink target",
+                path.display()
+            );
+        }
+    }
+
+    fn list_names(dir: &Path, argv: &[&str]) -> Vec<String> {
+        use clap::Parser;
+
+        let cli = crate::app::Cli::try_parse_from(argv).unwrap();
+        let flags =
+            crate::flags::Flags::configure_from(&cli, &crate::config_file::Config::with_none())
+                .unwrap();
+        let meta = Meta::from_path(dir, false, flags.permission).unwrap();
+        let (content, _) = meta.recurse_into(1, &flags, None).unwrap();
+        let mut names: Vec<String> = content.unwrap().into_iter().map(|m| m.name.name).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn test_should_skip_entry_system_protected_combinations() {
+        use crate::flags::Display;
+
+        for display in [Display::All, Display::AlmostAll] {
+            for (system_protected, is_hidden, is_system, expected) in [
+                (false, false, false, false),
+                (false, true, false, false),
+                (false, false, true, true),
+                (false, true, true, true),
+                (true, false, false, false),
+                (true, true, false, false),
+                (true, false, true, false),
+                (true, true, true, false),
+            ] {
+                assert_eq!(
+                    expected,
+                    Meta::should_skip_entry(display, system_protected, is_hidden, is_system),
+                    "({display:?}, sys={system_protected}, hidden={is_hidden}, is_sys={is_system})"
+                );
+            }
+        }
+
+        for (display, system_protected, is_hidden, is_system, expected) in [
+            (Display::VisibleOnly, false, false, false, false),
+            (Display::VisibleOnly, false, true, false, true),
+            (Display::VisibleOnly, false, false, true, true),
+            (Display::VisibleOnly, false, true, true, true),
+            (Display::VisibleOnly, true, false, true, false),
+            (Display::VisibleOnly, true, true, true, true),
+            (Display::SystemProtected, false, false, true, false),
+            (Display::SystemProtected, false, true, true, false),
+            (Display::SystemProtected, true, false, true, false),
+            (Display::SystemProtected, true, true, true, false),
+            (Display::DirectoryOnly, false, true, true, false),
+        ] {
+            assert_eq!(
+                expected,
+                Meta::should_skip_entry(display, system_protected, is_hidden, is_system),
+                "({display:?}, sys={system_protected}, hidden={is_hidden}, is_sys={is_system})"
+            );
+        }
+    }
+
+    #[test]
+    fn test_recurse_into_system_protected_dots_behavior() {
+        let dir = tempdir().expect("failed to create temp dir");
+        File::create(dir.path().join("visible")).expect("failed to create visible file");
+        File::create(dir.path().join(".hidden")).expect("failed to create hidden file");
+
+        let without_dots: &[&str] = &[".hidden", "visible"];
+        let with_dots: &[&str] = &[".", "..", ".hidden", "visible"];
+        for &(argv, expected) in &[
+            (&["lsd", "-A", "--system-protected"][..], without_dots),
+            (&["lsd", "--system-protected", "-A"][..], without_dots),
+            (&["lsd", "-a", "--system-protected"][..], with_dots),
+            (&["lsd", "--system-protected", "-a"][..], with_dots),
+            (&["lsd", "--system-protected"][..], with_dots),
+        ] {
+            assert_eq!(list_names(dir.path(), argv), expected, "argv={argv:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_recurse_into_windows_system_protected_files() {
+        use std::process::Command;
+
+        let dir = tempdir().expect("failed to create temp dir");
+        File::create(dir.path().join("visible")).expect("failed to create visible file");
+        File::create(dir.path().join(".hidden")).expect("failed to create hidden file");
+        let system_file = dir.path().join("system.sys");
+        File::create(&system_file).expect("failed to create system file");
+
+        let status = Command::new("attrib")
+            .args(["+S", "+H"])
+            .arg(&system_file)
+            .status()
+            .expect("failed to invoke attrib");
+        assert!(status.success());
+
+        for &(argv, expected) in &[
+            (&["lsd", "-A"][..], &[".hidden", "visible"][..]),
+            (
+                &["lsd", "-A", "--system-protected"][..],
+                &[".hidden", "system.sys", "visible"][..],
+            ),
+            (
+                &["lsd", "-a", "--system-protected"][..],
+                &[".", "..", ".hidden", "system.sys", "visible"][..],
+            ),
+            (
+                &["lsd", "--system-protected"][..],
+                &[".", "..", ".hidden", "system.sys", "visible"][..],
+            ),
+        ] {
+            assert_eq!(list_names(dir.path(), argv), expected, "argv={argv:?}");
+        }
+
+        let _ = Command::new("attrib")
+            .args(["-S", "-H"])
+            .arg(&system_file)
+            .status();
     }
 }

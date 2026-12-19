@@ -35,7 +35,10 @@ impl From<&Path> for SymLink {
             };
         }
 
-        Self::default()
+        Self {
+            target: None,
+            valid: false,
+        }
     }
 }
 
