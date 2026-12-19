@@ -600,14 +600,15 @@ fn test_version_sort_overwrite_by_sizesort() {
         .stdout(predicate::str::is_match("11\n2\n$").unwrap());
 }
 
-#[cfg(target_os = "linux")]
-fn bad_utf8(tmp: &std::path::Path, pre: &str, suf: &str) -> String {
-    let mut fname = format!("{}/{}", tmp.display(), pre).into_bytes();
+#[cfg(unix)]
+fn bad_utf8(tmp: &std::path::Path, pre: &str, suf: &str) -> std::path::PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let mut fname = pre.as_bytes().to_vec();
     fname.reserve(2 + suf.len());
     fname.push(0xa7);
     fname.push(0xfd);
     fname.extend(suf.as_bytes());
-    unsafe { String::from_utf8_unchecked(fname) }
+    tmp.join(std::ffi::OsString::from_vec(fname))
 }
 
 #[test]
@@ -638,6 +639,82 @@ fn test_bad_utf_8_name() {
         .arg("--ignore-config")
         .assert()
         .stdout(predicate::str::is_match("bad-name\u{fffd}\u{fffd}.ext\n$").unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_escape_control_in_symlink_target() {
+    let tmp = tempdir();
+    let link = tmp.path().join("link");
+    fs::symlink("a\x1b]0;X\x07b", &link).unwrap();
+
+    cmd()
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg(link)
+        .assert()
+        .stdout(predicate::str::contains("⇒ a\\u{1b}]0;X\\u{7}b\n"));
+}
+
+#[test]
+#[cfg(unix)]
+fn test_bad_utf_8_symlink_target() {
+    let tmp = tempdir();
+    let link = tmp.path().join("link");
+    fs::symlink(bad_utf8(tmp.path(), "target", ""), &link).unwrap();
+
+    cmd()
+        .arg("-l")
+        .arg("--ignore-config")
+        .arg(link)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("target\u{fffd}\u{fffd}\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn test_control_characters_escaped_in_pipe_even_with_literal() {
+    let tmp = tempdir();
+    tmp.child("a b\x1b\u{9b}").touch().unwrap();
+
+    for args in [&[][..], &["-N"][..]] {
+        cmd()
+            .arg("--ignore-config")
+            .args(args)
+            .arg(tmp.path())
+            .assert()
+            .success()
+            .stdout(predicate::eq("a b\\u{1b}\\u{9b}\n"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_escape_control_in_recursive_header() {
+    let tmp = tempdir();
+    tmp.child("a\x1b]0;X\x07b").child("file").touch().unwrap();
+
+    cmd()
+        .arg("-R")
+        .arg("--ignore-config")
+        .arg(tmp.path())
+        .assert()
+        .stdout(predicate::str::contains("a\\u{1b}]0;X\\u{7}b:\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn test_escape_control_in_error() {
+    let tmp = tempdir();
+
+    cmd()
+        .arg("--ignore-config")
+        .arg(tmp.path().join("a\x1b]0;X\x07b"))
+        .assert()
+        .stderr(predicate::str::contains(
+            "a\\u{1b}]0;X\\u{7}b: No such file",
+        ));
 }
 
 #[test]

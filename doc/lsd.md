@@ -161,7 +161,10 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Display block headers
 
 `-N --literal`
-: Print entry names without quoting
+: Print entry names without quoting. Control characters are still escaped on a
+  terminal, with `-N`, and when output is redirected or piped. This differs from GNU `ls`,
+  which may emit literal filename bytes in these cases. Invalid UTF-8 in names
+  and symbolic link targets is displayed lossily rather than preserved as bytes.
 
 `--truncate-owner-after`
 : Truncate the user and group names if they exceed a certain number of characters
