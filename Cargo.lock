@@ -974,6 +974,7 @@ dependencies = [
  "lscolors",
  "once_cell",
  "predicates",
+ "pure-rust-locales",
  "serde",
  "serde_yaml",
  "serial_test",

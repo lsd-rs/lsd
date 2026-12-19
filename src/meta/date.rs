@@ -1,8 +1,9 @@
 use super::locale::current_locale;
 use crate::color::{ColoredString, Colors, Elem};
 use crate::flags::{DateFlag, Flags};
-use chrono::{DateTime, Duration, Local};
+use chrono::{DateTime, Duration, Local, Locale};
 use chrono_humanize::HumanTime;
+use std::fmt::Write;
 use std::fs::Metadata;
 use std::panic;
 use std::time::SystemTime;
@@ -48,7 +49,7 @@ impl Date {
             #[allow(deprecated)]
             match &flags.date {
                 DateFlag::Date => val.format("%c").to_string(),
-                DateFlag::Locale => val.format_localized("%c", locale).to_string(),
+                DateFlag::Locale => format_localized(val, "%c", locale),
                 DateFlag::Relative => HumanTime::from(*val - Local::now()).to_string(),
                 DateFlag::Iso => {
                     // 365.2425 * 24 * 60 * 60 = 31556952 seconds per year
@@ -59,7 +60,7 @@ impl Date {
                         val.format("%F").to_string()
                     }
                 }
-                DateFlag::Formatted(format) => val.format_localized(format, locale).to_string(),
+                DateFlag::Formatted(format) => format_localized(val, format, locale),
             }
         } else {
             String::from('-')
@@ -67,18 +68,91 @@ impl Date {
     }
 }
 
+// Chrono expands these locale-provided patterns while iterating. An empty or
+// recursively expanding pattern can panic before formatting returns an error.
+fn safe_locale_pattern(pattern: &str) -> bool {
+    use chrono::format::{Item, StrftimeItems};
+    !pattern.is_empty()
+        && !has_locale_expansion(pattern)
+        && !StrftimeItems::new(pattern).any(|item| item == Item::Error)
+}
+
+fn has_locale_expansion(format: &str) -> bool {
+    let mut chars = format.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '%' && matches!(chars.next(), Some('c' | 'x' | 'X' | 'r')) {
+            return true;
+        }
+    }
+    false
+}
+
+fn format_localized(date: &DateTime<Local>, format: &str, locale: Locale) -> String {
+    use pure_rust_locales::locale_match;
+    let patterns = [
+        locale_match!(locale => LC_TIME::D_T_FMT),
+        locale_match!(locale => LC_TIME::D_FMT),
+        locale_match!(locale => LC_TIME::T_FMT),
+        locale_match!(locale => LC_TIME::T_FMT_AMPM),
+    ];
+    // Only validate the expansions actually used, retaining supported formats
+    // even when some other pattern in the same locale is unsupported.
+    let mut chars = format.chars();
+    let mut safe = true;
+    while let Some(ch) = chars.next() {
+        if ch == '%' {
+            let index = match chars.next() {
+                Some('c') => Some(0),
+                Some('x') => Some(1),
+                Some('X') => Some(2),
+                Some('r') => Some(if patterns[3].is_empty() { 2 } else { 3 }),
+                _ => None,
+            };
+            if let Some(index) = index {
+                safe &= safe_locale_pattern(patterns[index]);
+            }
+        }
+    }
+    let mut output = String::new();
+    if safe && write!(&mut output, "{}", date.format_localized(format, locale)).is_ok() {
+        return output;
+    }
+    date.format_localized(format, Locale::POSIX).to_string()
+}
+
 #[cfg(test)]
 mod test {
-    use super::Date;
+    use super::{Date, format_localized, safe_locale_pattern};
     use crate::color::{Colors, ThemeOption};
     use crate::flags::{DateFlag, Flags};
     use crate::meta::locale::current_locale;
-    use chrono::{DateTime, Duration, Local};
+    use chrono::{DateTime, Duration, Local, Locale, TimeZone};
     use crossterm::style::{Color, Stylize};
     use std::io;
     use std::path::Path;
     use std::process::{Command, ExitStatus};
     use std::{env, fs};
+
+    #[test]
+    fn unsafe_locale_patterns_fall_back_without_panicking() {
+        let date = Local.with_ymd_and_hms(2023, 10, 15, 17, 18, 32).unwrap();
+        for locale in [Locale::fa_IR, Locale::my_MM] {
+            for format in ["%X", "%x", "%c"] {
+                assert_eq!(
+                    format_localized(&date, format, locale),
+                    date.format_localized(format, Locale::POSIX).to_string()
+                );
+            }
+        }
+        assert!(!safe_locale_pattern(""));
+        assert!(!safe_locale_pattern("%x"));
+        assert!(!safe_locale_pattern("%OH"));
+        assert!(safe_locale_pattern("%%x %H"));
+        assert_eq!(
+            format_localized(&date, "%X", Locale::ja_JP),
+            date.format_localized("%X", Locale::ja_JP).to_string()
+        );
+    }
 
     #[cfg(unix)]
     fn cross_platform_touch(path: &Path, date: &DateTime<Local>) -> io::Result<ExitStatus> {
