@@ -924,6 +924,37 @@ fn test_malformed_custom_config_file_fails_without_panic() {
         .stderr(predicate::str::contains("panicked at").not());
 }
 
+#[cfg(unix)]
+#[test]
+fn test_ls_colors_in_custom_theme_overrides_env() {
+    let home = tempdir();
+    home.child(".config/lsd/config.yaml")
+        .write_str("color:\n  theme: custom\n")
+        .unwrap();
+    let colors = home.child(".config/lsd/colors.yaml");
+    let dir = tempdir();
+    dir.child("folder").create_dir_all().unwrap();
+
+    let directory_is_colored_with = |color: &str| {
+        cmd()
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .env("LS_COLORS", "di=38;5;22")
+            .env_remove("NO_COLOR")
+            .args(["--color", "always", "--icon", "never"])
+            .arg(dir.path())
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(format!("{color}mfolder")));
+    };
+
+    colors.write_str("ls_colors: \"di=38;5;11\"\n").unwrap();
+    directory_is_colored_with("38;5;11");
+
+    colors.write_str("user: 230\n").unwrap();
+    directory_is_colored_with("38;5;22");
+}
+
 #[test]
 fn test_cannot_access_file_exit_status() {
     let dir = tempdir();

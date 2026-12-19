@@ -107,6 +107,11 @@ pub struct ColorTheme {
     pub tree_edge: Color,
     pub links: Links,
     pub git_status: GitStatus,
+    /// File name colors, in the format of the `LS_COLORS` environment variable.
+    /// Used instead of that variable when set.
+    // Spelled like the variable, `kebab-case` would make it `ls-colors`.
+    #[serde(rename = "ls_colors")]
+    pub ls_colors: Option<String>,
 
     #[serde(skip)]
     pub file_type: FileType,
@@ -460,6 +465,7 @@ impl ColorTheme {
             links: Links::default(),
             tree_edge: Color::AnsiValue(245), // Grey
             git_status: Default::default(),
+            ls_colors: None,
         }
     }
 }
@@ -573,5 +579,22 @@ permission:
         use crossterm::style::Color;
         theme.permission.read = Color::AnsiValue(130);
         assert_eq!(empty_theme, theme);
+    }
+
+    #[test]
+    fn test_ls_colors_set() {
+        let theme: ColorTheme = Theme::with_yaml(r#"ls_colors: "di=01;34:*.rs=31""#).unwrap();
+        let mut expected = ColorTheme::default_dark();
+        expected.ls_colors = Some("di=01;34:*.rs=31".to_string());
+        assert_eq!(expected, theme);
+    }
+
+    #[test]
+    fn test_ls_colors_unset() {
+        let missing: ColorTheme = Theme::with_yaml("user: 230").unwrap();
+        assert_eq!(None, missing.ls_colors);
+
+        let no_value: ColorTheme = Theme::with_yaml("ls_colors:").unwrap();
+        assert_eq!(None, no_value.ls_colors);
     }
 }
