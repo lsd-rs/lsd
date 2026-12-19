@@ -37,3 +37,6 @@ git-status:
   renamed: dark_green           # Default = dark_green
   modified: dark_yellow         # Default = dark_yellow
   conflicted: dark_red          # Default = dark_red
+# File name colors, in the same format as the LS_COLORS environment variable.
+# When set, LS_COLORS is ignored. Default = not set, LS_COLORS is used.
+# ls_colors: "di=01;34:ln=01;36:*.rs=31"

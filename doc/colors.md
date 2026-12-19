@@ -2,7 +2,7 @@
 > [!TIP]
 > Checkout [trapd00r/LS_COLORS](https://github.com/trapd00r/LS_COLORS) and [sharkdp/vivid](https://github.com/sharkdp/vivid) for help in theming using `LS_COLORS`.
 
-You can customize filetype colors using `LS_COLORS` and other colors using the theme.
+You can customize filetype colors using `LS_COLORS`, or the `ls_colors` key in the theme, and other colors using the theme.
 
 ## Default colors
 ### Users and groups

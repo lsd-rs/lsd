@@ -124,6 +124,22 @@ In order to tailor `lsd` to your specific needs you can create any of the follow
 
 Note that it is _not_ required to have all three of the files present in order for your configuration to be applied. For example, if you [only want to customize the icons](#quick-customization-example) then only [`icons.yaml`](./doc/samples/icons-sample.yaml) needs to be present in the [configuration directory](#config-file-locations); [`config.yaml`](./doc/samples/config-sample.yaml), and [`colors.yaml`](./doc/samples/colors-sample.yaml) do not have to be present in order for your icon modifications to be applied.
 
+### File name colors
+File names are colored using the `LS_COLORS` environment variable. To set these colors for `lsd` only, or to keep all your colors in one file, add the optional `ls_colors` key to `colors.yaml`, using the same format as `LS_COLORS`. Keep the value in quotes, as characters like `*` have a special meaning in YAML:
+
+```yaml
+ls_colors: "di=01;34:ln=01;36:*.rs=31"
+```
+
+Like the rest of `colors.yaml`, it is only read when `config.yaml` selects the custom theme:
+
+```yaml
+color:
+  theme: custom
+```
+
+When `ls_colors` is set, `LS_COLORS` is ignored; the two are not merged. When it is not set, `LS_COLORS` is used as before.
+
 ### Config file locations
 > [!TIP]
 > You can also instruct `lsd` to look for configuration files in a custom location of your choosing by using the following command: `lsd --config-file [YOUR_CUSTOM_PATH]`. This is particularly useful when testing a configuration changes before committing to them.
