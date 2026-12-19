@@ -464,6 +464,13 @@ fn test_dereference_link_broken_link_output() {
         .stdout(predicate::str::starts_with("l????????? ? ? ? ?"));
 
     cmd()
+        .args(["-lsH", "--ignore-config"])
+        .arg(&link)
+        .assert()
+        .stdout(predicate::str::starts_with("? l????????? ? ? ? ?"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    cmd()
         .arg("-ls")
         .arg("-L")
         .arg("--ignore-config")
@@ -523,6 +530,47 @@ fn test_show_folder_content_of_symlink_for_long_tail_slash() {
         .arg("--ignore-config")
         .arg(dir.path().join("link/"))
         .assert()
+        .stdout(predicate::str::starts_with(".rw"))
+        .stdout(predicate::str::contains("⇒").not());
+}
+
+#[cfg(unix)]
+#[test]
+fn test_dereference_command_line_only() {
+    let dir = tempdir();
+    dir.child("outside").child("leaf").touch().unwrap();
+    dir.child("target").child("file").touch().unwrap();
+    fs::symlink("../outside", dir.child("target/nested").path()).unwrap();
+    fs::symlink("target", dir.child("argument").path()).unwrap();
+    fs::symlink("target/file", dir.child("file_argument").path()).unwrap();
+
+    cmd()
+        .current_dir(dir.path())
+        .args(["--ignore-config", "-lHR", "argument"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("file"))
+        .stdout(predicate::str::contains("nested ⇒ ../outside"))
+        .stdout(predicate::str::contains("leaf").not());
+
+    cmd()
+        .current_dir(dir.path())
+        .args([
+            "--ignore-config",
+            "-l",
+            "--dereference-command-line",
+            "target/nested",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("leaf"))
+        .stdout(predicate::str::contains("⇒").not());
+
+    cmd()
+        .current_dir(dir.path())
+        .args(["--ignore-config", "-lH", "file_argument"])
+        .assert()
+        .success()
         .stdout(predicate::str::starts_with(".rw"))
         .stdout(predicate::str::contains("⇒").not());
 }
