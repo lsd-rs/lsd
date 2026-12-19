@@ -194,7 +194,42 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Used to determine color for displaying filenames. See **dir_colors**.
 
 `XDG_CONFIG_HOME`
-: Used to locate optional config file. If `XDG_CONFIG_HOME` is set, use `$XDG_CONFIG_HOME/lsd/config.yaml` else `$HOME/.config/lsd/config.yaml`.
+: A valid absolute path adds `$XDG_CONFIG_HOME/lsd` to the configuration search on Unix. See **FILES**.
 
 `SHELL_COMPLETIONS_DIR` or `OUT_DIR`
 : Used to specify the directory for generating a shell completions file. If neither are set, no completions file will be generated. The directory will be created if it does not exist.
+
+# FILES
+
+On Unix, `lsd` searches for each of these optional files independently, in
+the following directory order (where available):
+
+1. `$HOME/.config/lsd`.
+2. On macOS, `$HOME/Library/Application Support/lsd`.
+3. `$XDG_CONFIG_HOME/lsd`, if `XDG_CONFIG_HOME` is a valid absolute path.
+
+The platform configuration directory may coincide with another entry; when
+`XDG_CONFIG_HOME` is unset or invalid, the XDG default is `$HOME/.config/lsd`.
+Within each directory, `.yaml` is preferred over `.yml`. Directory order takes
+precedence over the extension, so a `.yml` file in an earlier directory wins
+over a `.yaml` file in a later directory.
+
+`config.yaml` or `config.yml`
+: General settings such as the layout, sorting, and columns.
+
+`colors.yaml` or `colors.yml`
+: Custom colors, loaded when `color.theme` is set to `custom`.
+
+`icons.yaml` or `icons.yml`
+: Icon overrides for the `fancy` icon theme.
+
+For the automatically located general configuration, if the chosen file in a
+directory cannot be read or parsed, `lsd` continues to later directories; it
+does not try the `.yml` file in that same directory when `.yaml` exists. If no
+configuration loads, built-in defaults are used. `--config-file` instead uses
+only the specified file and exits on failure; `--ignore-config` skips general
+configuration loading.
+
+For each theme, `lsd` selects the first matching file before reading it. If it
+cannot be read or parsed, `lsd` uses the built-in theme instead of trying later
+files. Theme searches are independent of general configuration file discovery.
