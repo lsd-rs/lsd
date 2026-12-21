@@ -356,9 +356,14 @@ impl Meta {
             SymLink::default()
         };
 
+        #[cfg(unix)]
+        let links = metadata.map(Links::from);
+        #[cfg(windows)]
+        let links = metadata.map(|_| Links::from_path(path, dereference));
+
         Ok(Self {
             inode: metadata.map(INode::from),
-            links: metadata.map(Links::from),
+            links,
             path: path.to_path_buf(),
             symlink,
             size: metadata.map(Size::from),
