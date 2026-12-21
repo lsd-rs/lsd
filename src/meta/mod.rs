@@ -32,7 +32,7 @@ use self::permissions_or_attributes::PermissionsOrAttributes;
 pub use self::size::Size;
 pub use self::symlink::SymLink;
 
-use crate::flags::{Display, Flags, Layout, PermissionFlag};
+use crate::flags::{Dereference, Display, Flags, Layout, PermissionFlag};
 use crate::{ExitCode, print_error};
 
 use crate::git::GitCache;
@@ -108,6 +108,7 @@ impl Meta {
             }
         };
 
+        let follow_entries = flags.dereference == Dereference::All;
         let mut content: Vec<Meta> = Vec::new();
 
         if matches!(flags.display, Display::All | Display::SystemProtected)
@@ -118,7 +119,7 @@ impl Meta {
 
             let mut parent_meta = Self::from_path(
                 &self.path.join(Component::ParentDir),
-                flags.dereference.0,
+                follow_entries,
                 flags.permission,
             )?;
             "..".clone_into(&mut parent_meta.name.name);
@@ -160,8 +161,7 @@ impl Meta {
                 continue;
             }
 
-            let mut entry_meta = match Self::from_path(&path, flags.dereference.0, flags.permission)
-            {
+            let mut entry_meta = match Self::from_path(&path, follow_entries, flags.permission) {
                 Ok(res) => res,
                 Err(err) => {
                     print_error!("{}: {}.", path.display(), err);
@@ -179,7 +179,7 @@ impl Meta {
             }
 
             // check dereferencing
-            if flags.dereference.0 || !matches!(entry_meta.file_type, FileType::SymLink { .. }) {
+            if follow_entries || !matches!(entry_meta.file_type, FileType::SymLink { .. }) {
                 match entry_meta.recurse_into(depth - 1, flags, cache) {
                     Ok((content, rec_exit_code)) => {
                         entry_meta.content = content;
@@ -350,7 +350,7 @@ impl Meta {
         // A failed dereference leaves only the link's own metadata available.
         let metadata = (!broken_link).then_some(&metadata);
 
-        let symlink = if matches!(file_type, FileType::SymLink { .. }) {
+        let symlink = if !dereference && matches!(file_type, FileType::SymLink { .. }) {
             SymLink::from(path)
         } else {
             SymLink::default()
