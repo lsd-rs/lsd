@@ -48,6 +48,15 @@ fn with_dirs_first(a: &Meta, b: &Meta) -> Ordering {
     b.file_type.is_dirlike().cmp(&a.file_type.is_dirlike())
 }
 
+/// Filename ordering used as a tiebreaker when a sorter's primary key
+/// compares equal. Metas are sorted with `sort_unstable_by`, so returning
+/// `Equal` for distinct names would leave their relative order unspecified.
+/// Names that only differ in case compare equal case-insensitively, so fall
+/// back to the exact filename.
+fn compare_names(a: &Name, b: &Name) -> Ordering {
+    a.cmp(b).then_with(|| a.name.cmp(&b.name))
+}
+
 fn by_size(a: &Meta, b: &Meta) -> Ordering {
     match (&a.size, &b.size) {
         (Some(a_size), Some(b_size)) => b_size.get_bytes().cmp(&a_size.get_bytes()),
@@ -55,18 +64,21 @@ fn by_size(a: &Meta, b: &Meta) -> Ordering {
         (None, Some(_)) => Ordering::Less,
         (None, None) => Ordering::Equal,
     }
+    .then_with(|| compare_names(&a.name, &b.name))
 }
 
 fn by_name(a: &Meta, b: &Meta) -> Ordering {
-    a.name.cmp(&b.name)
+    compare_names(&a.name, &b.name)
 }
 
 fn by_date(a: &Meta, b: &Meta) -> Ordering {
-    b.date.cmp(&a.date).then(a.name.cmp(&b.name))
+    b.date
+        .cmp(&a.date)
+        .then_with(|| compare_names(&a.name, &b.name))
 }
 
 fn by_version(a: &Meta, b: &Meta) -> Ordering {
-    compare(&a.name.name, &b.name.name)
+    compare(&a.name.name, &b.name.name).then_with(|| compare_names(&a.name, &b.name))
 }
 
 fn by_extension(a: &Meta, b: &Meta) -> Ordering {
@@ -76,12 +88,13 @@ fn by_extension(a: &Meta, b: &Meta) -> Ordering {
 fn compare_extensions(a: &Name, b: &Name) -> Ordering {
     a.extension()
         .cmp(&b.extension())
-        .then_with(|| a.cmp(b))
-        .then_with(|| a.name.cmp(&b.name))
+        .then_with(|| compare_names(a, b))
 }
 
 fn by_git_status(a: &Meta, b: &Meta) -> Ordering {
-    a.git_status.cmp(&b.git_status)
+    a.git_status
+        .cmp(&b.git_status)
+        .then_with(|| compare_names(&a.name, &b.name))
 }
 
 #[cfg(test)]
@@ -453,5 +466,45 @@ mod tests {
         assert_eq!(by_size(&meta_c, &meta_a), Ordering::Less);
         assert_eq!(by_size(&meta_c, &meta_b), Ordering::Less);
         assert_eq!(by_size(&meta_c, &meta_c), Ordering::Equal);
+    }
+
+    #[test]
+    fn test_sorters_break_primary_key_ties_by_name() {
+        let tmp_dir = tempdir().expect("failed to create temp dir");
+
+        let mut metas = Vec::new();
+        for name in ["aaa", "bbb"] {
+            let path = tmp_dir.path().join(name);
+            File::create(&path)
+                .expect("failed to create file")
+                .write_all(b"same size")
+                .expect("failed to write to file");
+            metas.push(
+                Meta::from_path(&path, false, PermissionFlag::Rwx).expect("failed to get meta"),
+            );
+        }
+        let (meta_a, meta_b) = (&metas[0], &metas[1]);
+
+        // Equal primary keys must not compare Equal for distinct names:
+        // metas are sorted with sort_unstable_by, so Equal leaves the
+        // relative order unspecified.
+        assert_eq!(by_size(meta_a, meta_b), Ordering::Less);
+        assert_eq!(by_size(meta_b, meta_a), Ordering::Greater);
+        assert_eq!(by_git_status(meta_a, meta_b), Ordering::Less);
+        assert_eq!(by_git_status(meta_b, meta_a), Ordering::Greater);
+
+        // Names that only differ in case compare equal case-insensitively.
+        let path_upper = tmp_dir.path().join("README");
+        File::create(&path_upper).expect("failed to create file");
+        let meta_upper =
+            Meta::from_path(&path_upper, false, PermissionFlag::Rwx).expect("failed to get meta");
+        let path_lower = tmp_dir.path().join("readme");
+        File::create(&path_lower).expect("failed to create file");
+        let meta_lower =
+            Meta::from_path(&path_lower, false, PermissionFlag::Rwx).expect("failed to get meta");
+        assert_eq!(by_name(&meta_upper, &meta_lower), Ordering::Less);
+        assert_eq!(by_name(&meta_lower, &meta_upper), Ordering::Greater);
+        assert_eq!(by_version(&meta_upper, &meta_lower), Ordering::Less);
+        assert_eq!(by_version(&meta_lower, &meta_upper), Ordering::Greater);
     }
 }
