@@ -215,7 +215,7 @@ impl Colors {
         };
         let lscolors = match t {
             ThemeOption::Default | ThemeOption::Custom | ThemeOption::CustomLegacy(_) => {
-                Some(LsColors::from_env().unwrap_or_default())
+                Some(resolve_lscolors(theme.as_ref()))
             }
             _ => None,
         };
@@ -391,6 +391,16 @@ impl Colors {
     }
 }
 
+/// Get the file name colors from the first source that is set: `ls_colors` in the theme,
+/// the `LS_COLORS` environment variable, or the built-in defaults.
+fn resolve_lscolors(theme: Option<&ColorTheme>) -> LsColors {
+    theme
+        .and_then(|t| t.ls_colors.as_deref())
+        .map(LsColors::from_string)
+        .or_else(LsColors::from_env)
+        .unwrap_or_default()
+}
+
 fn to_content_style(ls: &lscolors::Style) -> ContentStyle {
     let to_crossterm_color = |c: &lscolors::Color| match c {
         lscolors::style::Color::RGB(r, g, b) => Color::Rgb {
@@ -455,9 +465,83 @@ fn to_content_style(ls: &lscolors::Style) -> ContentStyle {
 
 #[cfg(test)]
 mod tests {
-    use super::Colors;
+    use super::{Colors, resolve_lscolors};
     use crate::color::ThemeOption;
     use crate::theme::color::ColorTheme;
+    use lscolors::{Color, Indicator, LsColors};
+
+    /// Run `f` with an empty home directory, so that the `colors.yaml` of whoever
+    /// runs the tests is not picked up.
+    fn with_empty_home<R>(f: impl FnOnce() -> R) -> R {
+        let home = assert_fs::TempDir::new().unwrap();
+        temp_env::with_vars(
+            [
+                ("HOME", Some(home.path())),
+                ("XDG_CONFIG_HOME", Some(home.path())),
+            ],
+            f,
+        )
+    }
+
+    /// Resolve the colors for the given `colors.yaml` content and `LS_COLORS` value,
+    /// and return the foreground color used for directories.
+    fn dir_color(colors_yaml: &str, env: Option<&str>) -> Option<Color> {
+        let theme: ColorTheme = serde_yaml::from_str(colors_yaml).unwrap();
+        temp_env::with_var("LS_COLORS", env, || {
+            dir_foreground(&resolve_lscolors(Some(&theme)))
+        })
+    }
+
+    fn dir_foreground(lscolors: &LsColors) -> Option<Color> {
+        lscolors
+            .style_for_indicator(Indicator::Directory)
+            .and_then(|style| style.foreground)
+    }
+
+    #[test]
+    fn test_ls_colors_from_theme() {
+        assert_eq!(Some(Color::Red), dir_color(r#"ls_colors: "di=31""#, None));
+    }
+
+    #[test]
+    fn test_ls_colors_from_theme_overrides_env() {
+        assert_eq!(
+            Some(Color::Red),
+            dir_color(r#"ls_colors: "di=31""#, Some("di=32")),
+        );
+    }
+
+    #[test]
+    fn test_ls_colors_from_theme_replaces_env() {
+        // The two sources are not merged: `di` is only in the env, so it is ignored.
+        assert_eq!(
+            dir_foreground(&LsColors::default()),
+            dir_color(r#"ls_colors: "ln=31""#, Some("di=32")),
+        );
+    }
+
+    #[test]
+    fn test_ls_colors_empty_string_counts_as_set() {
+        // Same result as an empty `LS_COLORS`: the built-in defaults.
+        assert_eq!(
+            dir_foreground(&LsColors::default()),
+            dir_color("ls_colors: ''", Some("di=32")),
+        );
+    }
+
+    #[test]
+    fn test_ls_colors_unset_uses_env() {
+        assert_eq!(Some(Color::Green), dir_color("user: 230", Some("di=32")));
+    }
+
+    #[test]
+    fn test_ls_colors_unset_without_env_uses_default() {
+        assert_eq!(
+            dir_foreground(&LsColors::default()),
+            dir_color("user: 230", None),
+        );
+    }
+
     #[test]
     fn test_color_new_no_color_theme() {
         assert!(Colors::new(ThemeOption::NoColor).theme.is_none());
@@ -466,7 +550,7 @@ mod tests {
     #[test]
     fn test_color_new_custom_theme() {
         assert_eq!(
-            Colors::new(ThemeOption::Custom).theme,
+            with_empty_home(|| Colors::new(ThemeOption::Custom).theme),
             Some(ColorTheme::default_dark()),
         );
     }
@@ -474,7 +558,7 @@ mod tests {
     #[test]
     fn test_color_new_custom_no_file_theme() {
         assert_eq!(
-            Colors::new(ThemeOption::Custom).theme,
+            with_empty_home(|| Colors::new(ThemeOption::Custom).theme),
             Some(ColorTheme::default_dark()),
         );
     }
@@ -560,6 +644,7 @@ mod elem {
             },
             tree_edge: Color::AnsiValue(245), // Grey
             git_status: Default::default(),
+            ls_colors: None,
         }
     }
 

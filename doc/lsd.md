@@ -191,7 +191,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 # ENVIRONMENT
 
 `LS_COLORS`
-: Used to determine color for displaying filenames. See **dir_colors**.
+: Used to determine color for displaying filenames. See **dir_colors**. Ignored if `ls_colors` is set in a custom theme (`colors.yaml`).
 
 `XDG_CONFIG_HOME`
 : Used to locate optional config file. If `XDG_CONFIG_HOME` is set, use `$XDG_CONFIG_HOME/lsd/config.yaml` else `$HOME/.config/lsd/config.yaml`.
