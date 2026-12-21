@@ -57,7 +57,6 @@ impl fmt::Display for SymlinkArrow {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use crate::app::Cli;
     use crate::config_file::Config;

@@ -148,7 +148,6 @@ impl Configurable<Self> for ColorOption {
 
 #[cfg(test)]
 mod test_color_option {
-    use clap::Parser;
 
     use super::ColorOption;
 

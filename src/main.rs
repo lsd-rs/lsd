@@ -39,8 +39,6 @@ mod meta;
 mod sort;
 mod theme;
 
-use clap::Parser;
-
 use crate::app::Cli;
 use crate::config_file::Config;
 use crate::core::Core;

@@ -61,7 +61,6 @@ impl Configurable<Self> for HyperlinkOption {
 
 #[cfg(test)]
 mod test_hyperlink_option {
-    use clap::Parser;
 
     use super::HyperlinkOption;
 

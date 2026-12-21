@@ -95,7 +95,6 @@ impl Configurable<Self> for DateFlag {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::DateFlag;
 

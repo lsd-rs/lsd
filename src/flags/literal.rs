@@ -31,7 +31,6 @@ impl Configurable<Self> for Literal {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::Literal;
 

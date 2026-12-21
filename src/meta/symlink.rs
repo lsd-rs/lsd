@@ -74,7 +74,6 @@ impl SymLink {
 
 #[cfg(test)]
 mod tests {
-    use clap::Parser;
 
     use super::SymLink;
 

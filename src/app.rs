@@ -139,6 +139,18 @@ pub struct Cli {
     #[arg(short = 'U', long, overrides_with_all = ["namesort", "timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "sort"])]
     pub no_sort: bool,
 
+    /// Show hidden entries and disable sorting; later display and sort options override independently
+    #[arg(short = 'f')]
+    pub no_sort_all: bool,
+
+    /// Whether -f is later than the last explicit sort selector.
+    #[arg(skip)]
+    pub f_selects_sort: bool,
+
+    /// Whether -f is later than the last explicit display selector.
+    #[arg(skip)]
+    pub f_selects_display: bool,
+
     /// Reverse the order of the sort
     #[arg(short, long)]
     pub reverse: bool,
@@ -292,5 +304,49 @@ impl<Filter: Fn(&'static str) -> bool, const C: usize> From<LabelFilter<Filter, 
         let values = label_filter.0.into_iter().filter(|x| filter(x));
         let inner = clap::builder::PossibleValuesParser::from(values);
         Self::from(inner)
+    }
+}
+
+impl Cli {
+    pub fn try_parse_from<I, T>(args: I) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        use clap::{CommandFactory, FromArgMatches, parser::ValueSource};
+        let matches = Self::command().try_get_matches_from(args)?;
+        let index = |id: &str| {
+            if matches.value_source(id) == Some(ValueSource::CommandLine) {
+                matches
+                    .indices_of(id)
+                    .and_then(|mut indices| indices.next_back())
+            } else {
+                None
+            }
+        };
+        let f = index("no_sort_all");
+        let later_than =
+            |ids: &[&str]| f.is_some_and(|f| ids.iter().filter_map(|id| index(id)).all(|i| f > i));
+        let mut cli = Self::from_arg_matches(&matches)?;
+        cli.f_selects_sort = later_than(&[
+            "namesort",
+            "timesort",
+            "sizesort",
+            "extensionsort",
+            "versionsort",
+            "gitsort",
+            "sort",
+            "no_sort",
+        ]);
+        cli.f_selects_display = later_than(&["all", "almost_all"]);
+        Ok(cli)
+    }
+
+    pub fn parse_from<I, T>(args: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        Self::try_parse_from(args).unwrap_or_else(|error| error.exit())
     }
 }

@@ -107,7 +107,6 @@ impl Default for IgnoreGlobs {
 
 #[cfg(test)]
 mod test {
-    use clap::Parser;
 
     use super::IgnoreGlobs;
 
