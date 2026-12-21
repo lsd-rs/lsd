@@ -348,6 +348,60 @@ pub fn is_path_system(path: &Path) -> bool {
     )
 }
 
+/// Returns the number of hard links to the file at the given [`Path`], or
+/// `None` when the information cannot be queried.
+///
+/// The file is opened with no access rights so that only metadata is queried;
+/// this also works for directories and for files that cannot be read. When
+/// `follow_reparse_points` is `false`, the link count of a symlink or junction
+/// itself is returned instead of the link count of its target.
+pub fn number_of_links(path: &Path, follow_reparse_points: bool) -> Option<u64> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle, OPEN_EXISTING,
+    };
+
+    let windows_path = buf_from_os(path.as_os_str());
+    let flags: FILE_FLAGS_AND_ATTRIBUTES = if follow_reparse_points {
+        FILE_FLAG_BACKUP_SEMANTICS
+    } else {
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    };
+
+    // Assumptions:
+    // - windows_path is a null-terminated WTF-16-encoded string
+    // - a failed open returns an error instead of an invalid handle
+    let handle = unsafe {
+        CreateFileW(
+            windows::core::PCWSTR(windows_path.as_ptr()),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            flags,
+            None,
+        )
+    }
+    .ok()?;
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // Assumptions:
+    // - handle is a valid handle returned by CreateFileW
+    // - info is a valid out-pointer
+    let result = unsafe { GetFileInformationByHandle(handle, &mut info) };
+
+    // Assumptions:
+    // - handle was opened above and is not used afterwards
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+
+    result.ok()?;
+    Some(u64::from(info.nNumberOfLinks))
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

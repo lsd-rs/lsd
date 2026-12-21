@@ -327,6 +327,22 @@ fn test_allocated_size_unavailable() {
         .stdout("- file\n");
 }
 
+#[cfg(windows)]
+#[test]
+fn test_list_hardlink_count() {
+    let dir = tempdir();
+    dir.child("original").touch().unwrap();
+    std::fs::hard_link(dir.path().join("original"), dir.path().join("copy"))
+        .expect("failed to create hard link");
+
+    cmd()
+        .args(["--ignore-config", "--blocks", "links,name"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::is_match("2 copy\n2 original\n$").unwrap());
+}
+
 #[cfg(unix)]
 #[test]
 fn test_list_broken_link_ok() {
