@@ -15,7 +15,7 @@ use std::io;
 #[cfg(not(target_os = "windows"))]
 use std::os::unix::io::AsRawFd;
 
-use crate::flags::blocks::Block;
+use crate::flags::blocks::{Block, Blocks};
 use crate::git_theme::GitTheme;
 #[cfg(target_os = "windows")]
 use std::io::{self, IsTerminal};
@@ -107,8 +107,8 @@ impl Core {
     /// as there is nothing to show in it. It is kept when it is the only block, so that
     /// at least one column remains.
     fn hide_git_outside_repository(&mut self, paths: &[PathBuf]) {
-        let blocks = &mut self.flags.blocks.0;
-        if blocks.len() < 2 || !blocks.contains(&Block::GitStatus) {
+        let blocks = &self.flags.blocks.0;
+        if !blocks.contains(&Block::GitStatus) || blocks.iter().all(|b| *b == Block::GitStatus) {
             return;
         }
 
@@ -121,9 +121,26 @@ impl Core {
         #[cfg(not(target_os = "windows"))]
         let in_repository = paths.iter().any(|path| in_work_tree(path));
 
-        if !in_repository {
-            blocks.retain(|block| *block != Block::GitStatus);
+        if in_repository {
+            return;
         }
+
+        // A symlink to a directory is listed as a link rather than followed when there is more
+        // than one column. Keep that behavior by leaving the Git column in place in that case.
+        let remaining = Blocks(
+            blocks
+                .iter()
+                .filter(|block| **block != Block::GitStatus)
+                .cloned()
+                .collect(),
+        );
+        if remaining.symlink_listing_columns() <= 1
+            && self.flags.blocks.symlink_listing_columns() > 1
+            && paths.iter().any(|path| path.is_symlink() && path.is_dir())
+        {
+            return;
+        }
+        self.flags.blocks = remaining;
     }
 
     fn fetch(&self, paths: Vec<PathBuf>) -> (Vec<Meta>, ExitCode) {

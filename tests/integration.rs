@@ -787,6 +787,7 @@ fn test_tree_dereference() {
 }
 
 /// Runs a long listing with the Git column requested and returns its standard output.
+#[cfg(not(feature = "no-git"))]
 fn git_listing(extra_args: &[&str], paths: &[&std::path::Path]) -> String {
     let output = cmd()
         .args([
@@ -807,6 +808,7 @@ fn git_listing(extra_args: &[&str], paths: &[&std::path::Path]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+#[cfg(not(feature = "no-git"))]
 fn has_git_column(stdout: &str) -> bool {
     // The header is underlined even with `--color never`.
     let stdout = stdout.replace("\x1b[4m", "").replace("\x1b[0m", "");
@@ -878,6 +880,13 @@ fn test_git_column_respects_explicit_blocks() {
         "{stdout}"
     );
 
+    // Only Git blocks: nothing else would be left, so it must not be removed (nor panic).
+    cmd()
+        .args(["--blocks", "git,git", "--ignore-config"])
+        .arg(plain.path())
+        .assert()
+        .success();
+
     // As the only block it stays, as there would be nothing left to print.
     cmd()
         .args(["--blocks", "git", "--ignore-config"])
@@ -889,9 +898,10 @@ fn test_git_column_respects_explicit_blocks() {
 
 #[cfg(all(unix, not(feature = "no-git")))]
 #[test]
-fn test_git_block_outside_repository_keeps_symlink_to_directory() {
+fn test_git_block_outside_repository_keeps_symlink_to_directory_listed_as_link() {
     let tmp = tempdir();
     tmp.child("target").create_dir_all().unwrap();
+    tmp.child("target/inner").touch().unwrap();
     fs::symlink(tmp.child("target").path(), tmp.child("link").path()).unwrap();
 
     let run = |blocks: &str| {
@@ -903,7 +913,11 @@ fn test_git_block_outside_repository_keeps_symlink_to_directory() {
         assert!(output.status.success());
         String::from_utf8(output.stdout).unwrap()
     };
-    assert_eq!(run("git,name"), run("name"));
+    // `name` alone follows the link (lists the target), while with more columns the link
+    // itself is listed. Hiding the Git column must not turn the second case into the first.
+    assert!(run("name").contains("inner"));
+    assert!(!run("git,name").contains("inner"));
+    assert!(!run("permission,git,name").contains("inner"));
 }
 
 fn cmd() -> Command {

@@ -178,7 +178,6 @@ pub struct Cli {
 
     /// Show git status on file and directory
     /// Only when used with --long option
-    /// The column is hidden when none of the listed paths is in a Git repository
     #[arg(short, long)]
     pub git: bool,
 
