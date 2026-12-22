@@ -538,7 +538,7 @@ mod tests {
     #[test]
     fn test_display_get_visible_width_without_icons() {
         for (s, l) in [
-            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 22),
+            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 24),
             ("ASCII1234-_", 11),
             ("制作样本。", 10),
             ("日本語", 6),
@@ -572,7 +572,7 @@ mod tests {
     fn test_display_get_visible_width_with_icons() {
         for (s, l) in [
             // Add 3 characters for the icons.
-            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 24),
+            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 26),
             ("ASCII1234-_", 13),
             ("File with space", 19),
             ("制作样本。", 12),
@@ -609,7 +609,7 @@ mod tests {
         crossterm::style::force_color_output(true);
 
         for (s, l) in [
-            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 22),
+            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 24),
             ("ASCII1234-_", 11),
             ("File with space", 17),
             ("制作样本。", 10),
@@ -650,7 +650,7 @@ mod tests {
     #[test]
     fn test_display_get_visible_width_without_colors() {
         for (s, l) in [
-            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 22),
+            ("Ｈｅｌｌｏ,ｗｏｒｌｄ!", 24),
             ("ASCII1234-_", 11),
             ("File with space", 17),
             ("制作样本。", 10),

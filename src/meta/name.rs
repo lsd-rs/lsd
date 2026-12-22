@@ -23,6 +23,28 @@ pub struct Name {
     file_type: FileType,
 }
 
+/// Quote a name the way GNU `ls` does, so that it can be pasted into a shell.
+fn shell_quote(name: &str) -> String {
+    // Special anywhere in a word, at least in some shells.
+    let is_special = |c: char| " !\"$&'()*;<=>?[\\^`|".contains(c);
+    // Only special at the start of a word, or when they are the whole word.
+    let is_special_word = name.starts_with(['#', '~']) || name == "{" || name == "}";
+
+    if !name.contains(is_special) && !is_special_word {
+        return name.to_string();
+    }
+
+    // Double quotes are easier to read around a single quote, but don't stop the shell from
+    // expanding `$`, `` ` ``, `\` and `!`. GNU `ls` uses them only next to harmless characters.
+    let is_harmless = |c: char| matches!(c, ' ' | '\'') || !(is_special(c) || "#{}~".contains(c));
+    let after_first = name.strip_prefix(['#', '~']).unwrap_or(name);
+    if name.contains('\'') && after_first.chars().all(is_harmless) {
+        format!("\"{name}\"")
+    } else {
+        format!("'{}'", name.replace('\'', "'\\''"))
+    }
+}
+
 impl Name {
     pub fn new(path: &Path, file_type: FileType) -> Self {
         let name = match path.file_name() {
@@ -79,17 +101,11 @@ impl Name {
     }
 
     fn escape(&self, string: &str, literal: bool) -> String {
-        let mut name = string.to_string();
-        if !literal {
-            if name.contains('\\') || name.contains('"') {
-                name = name.replace('\'', "\'\\\'\'");
-                name = format!("\'{}\'", &name);
-            } else if name.contains('\'') {
-                name = format!("\"{}\"", &name);
-            } else if name.contains(' ') || name.contains('$') {
-                name = format!("\'{}\'", &name);
-            }
-        }
+        let name = if literal {
+            string.to_string()
+        } else {
+            shell_quote(string)
+        };
         let string = name;
         if string
             .chars()
@@ -639,6 +655,56 @@ mod test {
             PathBuf::from("../../grand-parent1/parent1/child"),
             name.relative_path(base_path),
         )
+    }
+
+    #[test]
+    fn test_quote_like_gnu_ls() {
+        let name = Name::new(
+            Path::new("file"),
+            FileType::File {
+                uid: false,
+                exec: false,
+            },
+        );
+
+        // The output of `ls --quoting-style=shell-escape` from GNU coreutils
+        for (file_name, expected) in [
+            ("plain-file_1.txt", "plain-file_1.txt"),
+            ("a%b+c,d:e@f]g", "a%b+c,d:e@f]g"),
+            ("résumé.txt", "résumé.txt"),
+            ("a#b~c{d}e", "a#b~c{d}e"),
+            ("a b", "'a b'"),
+            ("a!b", "'a!b'"),
+            ("a\"b", "'a\"b'"),
+            ("a$b", "'a$b'"),
+            ("a&b", "'a&b'"),
+            ("report(1).txt", "'report(1).txt'"),
+            ("a)b", "'a)b'"),
+            ("a*b", "'a*b'"),
+            ("a;b", "'a;b'"),
+            ("a<b", "'a<b'"),
+            ("a=b", "'a=b'"),
+            ("a>b", "'a>b'"),
+            ("a?b", "'a?b'"),
+            ("a[b", "'a[b'"),
+            ("a\\b", "'a\\b'"),
+            ("a^b", "'a^b'"),
+            ("a`b", "'a`b'"),
+            ("a|b", "'a|b'"),
+            ("#a", "'#a'"),
+            ("~a", "'~a'"),
+            ("{", "'{'"),
+            ("}", "'}'"),
+            ("it's", "\"it's\""),
+            ("it's a résumé", "\"it's a résumé\""),
+            ("it's $HOME", "'it'\\''s $HOME'"),
+            ("it's `id`", "'it'\\''s `id`'"),
+            ("it's (1)", "'it'\\''s (1)'"),
+            ("#it's", "\"#it's\""),
+        ] {
+            assert_eq!(name.escape(file_name, false), expected);
+            assert_eq!(name.escape(file_name, true), file_name);
+        }
     }
 
     #[test]
