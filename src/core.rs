@@ -3,7 +3,7 @@ use crate::display;
 use crate::flags::{
     ColorOption, Display, Flags, HyperlinkOption, Layout, Literal, SortOrder, ThemeOption,
 };
-use crate::git::GitCache;
+use crate::git::{GitCache, in_work_tree};
 use crate::icon::Icons;
 
 use crate::meta::Meta;
@@ -94,12 +94,36 @@ impl Core {
         }
     }
 
-    pub fn run(self, paths: Vec<PathBuf>) -> ExitCode {
+    pub fn run(mut self, paths: Vec<PathBuf>) -> ExitCode {
+        self.hide_git_outside_repository(&paths);
         let (mut meta_list, exit_code) = self.fetch(paths);
 
         self.sort(&mut meta_list);
         self.display(&meta_list);
         exit_code
+    }
+
+    /// Drops the Git block when none of the listed paths is inside a Git working tree,
+    /// as there is nothing to show in it. It is kept when it is the only block, so that
+    /// at least one column remains.
+    fn hide_git_outside_repository(&mut self, paths: &[PathBuf]) {
+        let blocks = &mut self.flags.blocks.0;
+        if blocks.len() < 2 || !blocks.contains(&Block::GitStatus) {
+            return;
+        }
+
+        #[cfg(target_os = "windows")]
+        let in_repository = paths
+            .iter()
+            .cloned()
+            .filter_map(crate::config_file::expand_home)
+            .any(|path| in_work_tree(&path));
+        #[cfg(not(target_os = "windows"))]
+        let in_repository = paths.iter().any(|path| in_work_tree(path));
+
+        if !in_repository {
+            blocks.retain(|block| *block != Block::GitStatus);
+        }
     }
 
     fn fetch(&self, paths: Vec<PathBuf>) -> (Vec<Meta>, ExitCode) {

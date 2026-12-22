@@ -39,7 +39,7 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 : Sort by file extension
 
 `-g`, `--git`
-: Display git status. Directory git status is a reduction of included file statuses (recursively).
+: Display git status. Directory git status is a reduction of included file statuses (recursively). The Git column is left out when none of the listed paths is inside a Git repository (unless it is the only block).
 
 `--help`
 : Prints help information

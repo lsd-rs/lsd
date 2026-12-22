@@ -32,6 +32,18 @@ pub struct GitCache {
     statuses: Vec<(PathBuf, git2::Status)>,
 }
 
+/// Whether `path` is inside the working tree of a Git repository.
+#[cfg(not(feature = "no-git"))]
+pub fn in_work_tree(path: &Path) -> bool {
+    git2::Repository::discover(path).is_ok_and(|repo| repo.workdir().is_some())
+}
+
+/// Whether `path` is inside the working tree of a Git repository.
+#[cfg(feature = "no-git")]
+pub fn in_work_tree(_: &Path) -> bool {
+    false
+}
+
 #[cfg(feature = "no-git")]
 impl GitCache {
     pub fn new(_: &Path) -> Self {
