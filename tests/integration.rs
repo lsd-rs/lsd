@@ -786,6 +786,140 @@ fn test_tree_dereference() {
         );
 }
 
+/// Runs a long listing with the Git column requested and returns its standard output.
+#[cfg(not(feature = "no-git"))]
+fn git_listing(extra_args: &[&str], paths: &[&std::path::Path]) -> String {
+    let output = cmd()
+        .args([
+            "--long",
+            "--git",
+            "--header",
+            "--color",
+            "never",
+            "--icon",
+            "never",
+            "--ignore-config",
+        ])
+        .args(extra_args)
+        .args(paths)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[cfg(not(feature = "no-git"))]
+fn has_git_column(stdout: &str) -> bool {
+    // The header is underlined even with `--color never`.
+    let stdout = stdout.replace("\x1b[4m", "").replace("\x1b[0m", "");
+    stdout.split_whitespace().any(|word| word == "Git")
+}
+
+#[cfg(not(feature = "no-git"))]
+#[test]
+fn test_git_column_hidden_outside_repository() {
+    let plain = tempdir();
+    plain.child("file").touch().unwrap();
+
+    let stdout = git_listing(&[], &[plain.path()]);
+    assert!(!has_git_column(&stdout), "{stdout}");
+    assert!(stdout.contains("file"), "{stdout}");
+
+    let stdout = git_listing(&["--tree"], &[plain.path()]);
+    assert!(!has_git_column(&stdout), "{stdout}");
+}
+
+#[cfg(not(feature = "no-git"))]
+#[test]
+fn test_git_column_shown_inside_repository() {
+    let repo = tempdir();
+    git2::Repository::init(repo.path()).unwrap();
+    repo.child("sub").create_dir_all().unwrap();
+    repo.child("sub/file").touch().unwrap();
+
+    // Also in a clean repository, and in a subdirectory of it.
+    let stdout = git_listing(&[], &[repo.path()]);
+    assert!(has_git_column(&stdout), "{stdout}");
+    let stdout = git_listing(&[], &[repo.child("sub").path()]);
+    assert!(has_git_column(&stdout), "{stdout}");
+    let stdout = git_listing(&["--tree"], &[repo.path()]);
+    assert!(has_git_column(&stdout), "{stdout}");
+}
+
+#[cfg(not(feature = "no-git"))]
+#[test]
+fn test_git_column_shown_when_any_path_is_in_repository() {
+    let plain = tempdir();
+    plain.child("file").touch().unwrap();
+    let repo = tempdir();
+    git2::Repository::init(repo.path()).unwrap();
+    repo.child("file").touch().unwrap();
+
+    for paths in [[plain.path(), repo.path()], [repo.path(), plain.path()]] {
+        let stdout = git_listing(&[], &paths);
+        // The column is present for every listed path.
+        assert_eq!(
+            stdout.lines().filter(|l| has_git_column(l)).count(),
+            2,
+            "{stdout}"
+        );
+    }
+}
+
+#[cfg(not(feature = "no-git"))]
+#[test]
+fn test_git_column_respects_explicit_blocks() {
+    let plain = tempdir();
+    plain.child("file").touch().unwrap();
+
+    // Hidden outside of a repository, other blocks are kept.
+    let stdout = git_listing(&["--blocks", "permission,git,name"], &[plain.path()]);
+    assert!(!has_git_column(&stdout), "{stdout}");
+    assert!(
+        stdout.contains("Permissions") && stdout.contains("Name"),
+        "{stdout}"
+    );
+
+    // Only Git blocks: nothing else would be left, so it must not be removed (nor panic).
+    cmd()
+        .args(["--blocks", "git,git", "--ignore-config"])
+        .arg(plain.path())
+        .assert()
+        .success();
+
+    // As the only block it stays, as there would be nothing left to print.
+    cmd()
+        .args(["--blocks", "git", "--ignore-config"])
+        .arg(plain.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::is_empty().not());
+}
+
+#[cfg(all(unix, not(feature = "no-git")))]
+#[test]
+fn test_git_block_outside_repository_keeps_symlink_to_directory_listed_as_link() {
+    let tmp = tempdir();
+    tmp.child("target").create_dir_all().unwrap();
+    tmp.child("target/inner").touch().unwrap();
+    fs::symlink(tmp.child("target").path(), tmp.child("link").path()).unwrap();
+
+    let run = |blocks: &str| {
+        let output = cmd()
+            .args(["--ignore-config", "--color", "never", "--blocks", blocks])
+            .arg(tmp.child("link").path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // `name` alone follows the link (lists the target), while with more columns the link
+    // itself is listed. Hiding the Git column must not turn the second case into the first.
+    assert!(run("name").contains("inner"));
+    assert!(!run("git,name").contains("inner"));
+    assert!(!run("permission,git,name").contains("inner"));
+}
+
 fn cmd() -> Command {
     Command::new(assert_cmd::cargo_bin!())
 }
