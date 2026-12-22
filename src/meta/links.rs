@@ -23,10 +23,18 @@ impl From<&Metadata> for Links {
 }
 
 impl Links {
-    pub fn render(&self, colors: &Colors) -> ColoredString {
+    pub fn render(&self, colors: &Colors, width: usize) -> ColoredString {
+        let valid = self.nlink.is_some();
+        colors.colorize(
+            format!("{:>width$}", self.value_string()),
+            &Elem::Links { valid },
+        )
+    }
+
+    pub fn value_string(&self) -> String {
         match self.nlink {
-            Some(i) => colors.colorize(i.to_string(), &Elem::Links { valid: true }),
-            None => colors.colorize('-', &Elem::Links { valid: false }),
+            Some(i) => i.to_string(),
+            None => "-".to_string(),
         }
     }
 }

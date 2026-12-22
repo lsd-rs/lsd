@@ -354,10 +354,17 @@ fn get_output(
                 Some(inode) => inode.render(colors),
                 None => colorize_missing("?"),
             }),
-            Block::Links => block_vec.push(match &meta.links {
-                Some(links) => links.render(colors),
-                None => colorize_missing("?"),
-            }),
+            Block::Links => {
+                let width = if Layout::Tree == flags.layout && 0 == tree.0 && 0 == i {
+                    0
+                } else {
+                    padding_rules[block]
+                };
+                block_vec.push(match &meta.links {
+                    Some(links) => links.render(colors, width),
+                    None => colorize_missing(&format!("{:>width$}", "?")),
+                });
+            }
             Block::Permission => {
                 block_vec.extend([
                     meta.file_type.render(colors),
@@ -507,6 +514,26 @@ fn detect_size_lengths(metas: &[Meta], flags: &Flags, block: Block) -> usize {
     max_value_length
 }
 
+fn detect_links_length(metas: &[Meta], flags: &Flags) -> usize {
+    let mut max_length = 0;
+
+    for meta in metas {
+        let length = match &meta.links {
+            Some(links) => links.value_string().len(),
+            None => 1,
+        };
+        max_length = max_length.max(length);
+
+        if Layout::Tree == flags.layout {
+            if let Some(subs) = &meta.content {
+                max_length = max_length.max(detect_links_length(subs, flags));
+            }
+        }
+    }
+
+    max_length
+}
+
 fn get_padding_rules(metas: &[Meta], flags: &Flags) -> HashMap<Block, usize> {
     let mut padding_rules: HashMap<Block, usize> = HashMap::new();
 
@@ -514,6 +541,10 @@ fn get_padding_rules(metas: &[Meta], flags: &Flags) -> HashMap<Block, usize> {
         if flags.blocks.0.contains(&block) {
             padding_rules.insert(block, detect_size_lengths(metas, flags, block));
         }
+    }
+
+    if flags.blocks.0.contains(&Block::Links) {
+        padding_rules.insert(Block::Links, detect_links_length(metas, flags));
     }
 
     padding_rules
@@ -883,6 +914,56 @@ mod tests {
             );
             assert_eq!(output, expected);
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn test_links_right_aligned() {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let one = dir.child("one");
+        let many = dir.child("many");
+        one.touch().unwrap();
+        many.touch().unwrap();
+        for i in 0..9 {
+            std::fs::hard_link(many.path(), dir.child(format!("link{i}")).path()).unwrap();
+        }
+        let meta = |path: &Path| Meta::from_path(path, false, PermissionFlag::Rwx).unwrap();
+        let render = |args: &[&str], metas: &[Meta]| {
+            let cli = Cli::try_parse_from(["lsd"].iter().chain(args)).unwrap();
+            let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+            let display = if flags.layout == Layout::Tree {
+                tree
+            } else {
+                grid
+            };
+            display(
+                metas,
+                &flags,
+                &Colors::new(color::ThemeOption::NoColor),
+                &Icons::new(false, IconOption::Never, FlagTheme::Fancy, " ".to_string()),
+                &GitTheme::new(),
+            )
+        };
+
+        let mut unknown = meta(one.path());
+        unknown.links = None;
+        let metas = [meta(one.path()), meta(many.path()), unknown];
+        assert_eq!(render(&["--blocks", "links"], &metas), " 1\n10\n ?\n");
+        assert_eq!(render(&["--blocks", "links"], &metas[..1]), "1\n");
+
+        // The width has to account for nested entries in the tree layout.
+        let mut root = meta(one.path());
+        root.content = Some(vec![meta(many.path())]);
+        let metas = [root];
+        assert_eq!(
+            render(&["--tree", "--blocks", "links,name"], &metas),
+            " 1 one\n10 └── many\n"
+        );
+        // Without a name the tree is drawn in the links column, which is then not padded.
+        assert_eq!(
+            render(&["--tree", "--blocks", "links"], &metas),
+            "1\n└── 10\n"
+        );
     }
 
     #[test]
