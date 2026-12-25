@@ -98,7 +98,7 @@ impl GitCache {
     }
 
     pub fn get(&self, filepath: &PathBuf, is_directory: bool) -> Option<GitFileStatus> {
-        match std::fs::canonicalize(filepath) {
+        match Self::resolve_path(filepath, is_directory) {
             Ok(filename) => Some(self.inner_get(&filename, is_directory)),
             Err(err) => {
                 if err.kind() != std::io::ErrorKind::NotFound {
@@ -106,6 +106,26 @@ impl GitCache {
                 }
                 None
             }
+        }
+    }
+
+    /// Directories are fully canonicalized. For other entries only the parent
+    /// directory is, so that a symlink is looked up under its own path rather
+    /// than its target's (and a broken symlink still gets a status).
+    fn resolve_path(filepath: &Path, is_directory: bool) -> std::io::Result<PathBuf> {
+        if is_directory {
+            return std::fs::canonicalize(filepath);
+        }
+        match (filepath.parent(), filepath.file_name()) {
+            (Some(parent), Some(name)) => {
+                let parent = if parent.as_os_str().is_empty() {
+                    Path::new(".")
+                } else {
+                    parent
+                };
+                std::fs::canonicalize(parent).map(|parent| parent.join(name))
+            }
+            _ => std::fs::canonicalize(filepath),
         }
     }
 
@@ -198,6 +218,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_symlink_status_is_not_taken_from_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let (root, repo) = repo_init();
+        let mut index = repo.index().unwrap();
+
+        // A committed file, then an untracked symlink pointing to it.
+        let target = PathBuf::from("target.txt");
+        root.child(&target).write_str("content").unwrap();
+        index.add_path(&target).unwrap();
+        index.write().unwrap();
+        commit(&repo, &mut index, "Add target");
+
+        let link = root.path().join("link");
+        symlink("target.txt", &link).unwrap();
+
+        let cache = GitCache::new(root.path());
+        assert_eq!(
+            cache.get(&link, false),
+            Some(GitFileStatus {
+                index: GitStatus::Unmodified,
+                workdir: GitStatus::NewInWorkdir,
+            }),
+        );
+        assert_eq!(
+            cache.get(&root.path().join(&target), false),
+            Some(GitFileStatus::default()),
+        );
+
+        // A symlink to a directory, looked up as a directory, still reports
+        // the statuses found inside the directory it points to.
+        let dir = PathBuf::from("dir");
+        root.child(dir.join("file")).write_str("content").unwrap();
+        let link_dir = root.path().join("link_dir");
+        symlink("dir", &link_dir).unwrap();
+        let cache = GitCache::new(root.path());
+        assert_eq!(
+            cache.get(&link_dir, true),
+            Some(GitFileStatus {
+                index: GitStatus::Unmodified,
+                workdir: GitStatus::NewInWorkdir,
+            }),
+        );
+
+        // A broken untracked symlink still has a status of its own.
+        let broken = root.path().join("broken");
+        symlink("missing.txt", &broken).unwrap();
+        let cache = GitCache::new(root.path());
+        assert_eq!(
+            cache.get(&broken, false),
+            Some(GitFileStatus {
+                index: GitStatus::Unmodified,
+                workdir: GitStatus::NewInWorkdir,
+            }),
+        );
     }
 
     #[test]
