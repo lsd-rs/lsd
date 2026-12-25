@@ -36,6 +36,7 @@ use crate::flags::{Display, Flags, Layout, PermissionFlag};
 use crate::{ExitCode, print_error};
 
 use crate::git::GitCache;
+use std::cell::OnceCell;
 use std::io::{self, Error, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 
@@ -56,11 +57,20 @@ pub struct Meta {
     pub inode: Option<INode>,
     pub links: Option<Links>,
     pub content: Option<Vec<Meta>>,
-    pub access_control: Option<AccessControl>,
+    // Read on first use: it costs up to three extended attribute lookups
+    // per entry, and only the permission and context blocks show it.
+    // `None` when the entry's metadata could not be read.
+    access_control: Option<OnceCell<AccessControl>>,
     pub git_status: Option<GitFileStatus>,
 }
 
 impl Meta {
+    pub fn access_control(&self) -> Option<&AccessControl> {
+        self.access_control
+            .as_ref()
+            .map(|cell| cell.get_or_init(|| AccessControl::for_path(&self.path)))
+    }
+
     fn should_skip_entry(
         display: Display,
         system_protected: bool,
@@ -277,6 +287,13 @@ impl Meta {
         permission_flag: PermissionFlag,
     ) -> io::Result<Self> {
         let mut metadata = path_metadata(path)?;
+        // The entry's own metadata, which `LS_COLORS` styles the name by.
+        // `path_metadata` resolves some paths on Windows; those are read
+        // again when the name is styled.
+        #[cfg(unix)]
+        let own_metadata = Some(metadata.clone());
+        #[cfg(windows)]
+        let own_metadata = (!should_dereference_path(path)).then(|| metadata.clone());
         let mut symlink_meta = None;
         let mut broken_link = false;
         if metadata.file_type().is_symlink() {
@@ -345,7 +362,7 @@ impl Meta {
         #[cfg(windows)]
         let file_type = FileType::new(&metadata, symlink_meta.as_ref(), path);
 
-        let name = Name::new(path, file_type);
+        let name = Name::new(path, file_type).with_metadata(own_metadata);
 
         // A failed dereference leaves only the link's own metadata available.
         let metadata = (!broken_link).then_some(&metadata);
@@ -370,7 +387,7 @@ impl Meta {
             name,
             file_type,
             content: None,
-            access_control: metadata.map(|_| AccessControl::for_path(path)),
+            access_control: metadata.map(|_| OnceCell::new()),
             git_status: None,
         })
     }
@@ -473,7 +490,7 @@ mod tests {
                 && meta_a.date.is_some()
                 && meta_a.owner.is_some()
                 && meta_a.permissions_or_attributes.is_some()
-                && meta_a.access_control.is_some()
+                && meta_a.access_control().is_some()
         );
 
         assert!(
@@ -483,7 +500,7 @@ mod tests {
                 && meta_b.date.is_none()
                 && meta_b.owner.is_none()
                 && meta_b.permissions_or_attributes.is_none()
-                && meta_b.access_control.is_none()
+                && meta_b.access_control().is_none()
         );
     }
 

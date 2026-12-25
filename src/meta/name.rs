@@ -6,6 +6,7 @@ use crate::print_error;
 use crate::url::Url;
 use std::cmp::{Ordering, PartialOrd};
 use std::ffi::OsStr;
+use std::fs::Metadata;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug)]
@@ -15,12 +16,15 @@ pub enum DisplayOption<'a> {
     None,
 }
 
-#[derive(Clone, Debug, Eq)]
+#[derive(Clone, Debug)]
 pub struct Name {
     pub name: String,
     path: PathBuf,
     extension: Option<String>,
     file_type: FileType,
+    // The entry's own (not followed) metadata, if already read: `LS_COLORS`
+    // styles the name by it.
+    metadata: Option<Metadata>,
 }
 
 impl Name {
@@ -39,7 +43,13 @@ impl Name {
             path: PathBuf::from(path),
             extension,
             file_type,
+            metadata: None,
         }
+    }
+
+    pub fn with_metadata(mut self, metadata: Option<Metadata>) -> Self {
+        self.metadata = metadata;
+        self
     }
 
     pub fn file_name(&self) -> &str {
@@ -185,7 +195,7 @@ impl Name {
             },
         };
 
-        colors.colorize_using_path(content, &self.path, &elem)
+        colors.colorize_using_path(content, &self.path, self.metadata.as_ref(), &elem)
     }
 
     pub fn extension(&self) -> Option<&str> {
@@ -214,6 +224,8 @@ impl PartialEq for Name {
         self.name.eq_ignore_ascii_case(&other.name.to_lowercase())
     }
 }
+
+impl Eq for Name {}
 
 #[cfg(test)]
 mod test {

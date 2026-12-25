@@ -1,6 +1,7 @@
 use crossterm::style::Color;
 use crossterm::style::{Attribute, ContentStyle, StyledContent, Stylize};
 use lscolors::{Indicator, LsColors};
+use std::fs::Metadata;
 use std::path::Path;
 
 pub use crate::flags::color::ThemeOption;
@@ -292,8 +293,16 @@ impl Colors {
         self.style(elem).apply(input.into())
     }
 
-    pub fn colorize_using_path(&self, input: String, path: &Path, elem: &Elem) -> ColoredString {
-        let style_from_path = self.style_from_path(path);
+    /// `metadata` is the entry's own (not followed) metadata, if the caller
+    /// already has it; without it the style lookup reads it again.
+    pub fn colorize_using_path(
+        &self,
+        input: String,
+        path: &Path,
+        metadata: Option<&Metadata>,
+        elem: &Elem,
+    ) -> ColoredString {
+        let style_from_path = self.style_from_path(path, metadata);
         match style_from_path {
             Some(style_from_path) => style_from_path.apply(input),
             None => self.colorize(input, elem),
@@ -304,11 +313,13 @@ impl Colors {
         ContentStyle::default()
     }
 
-    fn style_from_path(&self, path: &Path) -> Option<ContentStyle> {
-        match &self.lscolors {
-            Some(lscolors) => lscolors.style_for_path(path).map(to_content_style),
-            None => None,
+    fn style_from_path(&self, path: &Path, metadata: Option<&Metadata>) -> Option<ContentStyle> {
+        let lscolors = self.lscolors.as_ref()?;
+        match metadata {
+            Some(metadata) => lscolors.style_for_path_with_metadata(path, Some(metadata)),
+            None => lscolors.style_for_path(path),
         }
+        .map(to_content_style)
     }
 
     fn style(&self, elem: &Elem) -> ContentStyle {
@@ -485,6 +496,64 @@ mod tests {
             Colors::new(ThemeOption::CustomLegacy("not-existed".to_string())).theme,
             Some(ColorTheme::default_dark()),
         );
+    }
+
+    #[test]
+    #[cfg(unix)] // Symlinks are hard on Windows
+    fn test_name_style_from_read_metadata_matches_path_lookup() {
+        use crate::flags::{HyperlinkOption, IconOption, IconTheme, PermissionFlag};
+        use crate::icon::Icons;
+        use crate::meta::Meta;
+        use crate::meta::name::{DisplayOption, Name};
+        use lscolors::LsColors;
+        use std::fs::{self, File};
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        // `Meta::from_path` hands the name the metadata it already read, so
+        // that styling the name does not read it again. The style must be
+        // the one a lookup by path gives, also for dereferenced symlinks.
+        let mut colors = Colors::new(ThemeOption::Default);
+        // A different style for every kind of entry, so a wrong one shows.
+        colors.lscolors = Some(LsColors::from_string(
+            "fi=33:di=34:ln=36:or=31:ex=32:*.rs=35",
+        ));
+        let icons = Icons::new(false, IconOption::Never, IconTheme::Fancy, " ".to_string());
+
+        let tmp_dir = tempfile::tempdir().expect("failed to create temp dir");
+        let file = tmp_dir.path().join("file.rs");
+        File::create(&file).expect("failed to create file");
+        let exec = tmp_dir.path().join("exec");
+        File::create(&exec).expect("failed to create file");
+        fs::set_permissions(&exec, fs::Permissions::from_mode(0o755))
+            .expect("failed to set permissions");
+        let dir = tmp_dir.path().join("dir");
+        fs::create_dir(&dir).expect("failed to create dir");
+        let link = tmp_dir.path().join("link");
+        symlink(&file, &link).expect("failed to create symlink");
+        let dangling = tmp_dir.path().join("dangling");
+        symlink(tmp_dir.path().join("missing"), &dangling).expect("failed to create symlink");
+
+        let render = |name: &Name| {
+            name.render(
+                &colors,
+                &icons,
+                &DisplayOption::FileName,
+                HyperlinkOption::Never,
+                true,
+            )
+        };
+        for path in [&file, &exec, &dir, &link, &dangling] {
+            for dereference in [false, true] {
+                let meta = Meta::from_path(path, dereference, PermissionFlag::Rwx).unwrap();
+                let by_path = Name::new(path, meta.name.file_type());
+                assert_eq!(
+                    render(&meta.name),
+                    render(&by_path),
+                    "{} (dereference: {dereference})",
+                    path.display()
+                );
+            }
+        }
     }
 }
 
