@@ -367,7 +367,7 @@ fn get_output(
                         }
                         None => colorize_missing("?????????"),
                     },
-                    match &meta.access_control {
+                    match meta.access_control() {
                         Some(access_control) => access_control.render_method(colors),
                         None => colorize_missing(""),
                     },
@@ -381,7 +381,7 @@ fn get_output(
                 Some(owner) => owner.render_group(colors, owner_cache, flags),
                 None => colorize_missing("?"),
             }),
-            Block::Context => block_vec.push(match &meta.access_control {
+            Block::Context => block_vec.push(match meta.access_control() {
                 Some(access_control) => access_control.render_context(colors),
                 None => colorize_missing("?"),
             }),
