@@ -15,6 +15,11 @@ const LINE: &str = "\u{2502}  "; // "│  "
 const CORNER: &str = "\u{2514}\u{2500}\u{2500}"; // "└──"
 const BLANK: &str = "   ";
 
+const GRID_GAP: usize = 2;
+
+/// Grid width for `--grid` when no terminal is attached, the same default as GNU `ls`.
+const DEFAULT_GRID_WIDTH: usize = 80;
+
 pub fn grid(
     metas: &[Meta],
     flags: &Flags,
@@ -22,7 +27,9 @@ pub fn grid(
     icons: &Icons,
     git_theme: &GitTheme,
 ) -> String {
-    let term_width = terminal_size().map(|(w, _)| w.0 as usize);
+    let term_width = terminal_size()
+        .map(|(w, _)| w.0 as usize)
+        .or(flags.force_grid.then_some(DEFAULT_GRID_WIDTH));
     let owner_cache = OwnerCache::default();
 
     inner_display_grid(
@@ -106,7 +113,7 @@ fn inner_display_grid(
             direction: Direction::LeftToRight,
         }),
         _ => Grid::new(GridOptions {
-            filling: Filling::Spaces(2),
+            filling: Filling::Spaces(GRID_GAP),
             direction: Direction::TopToBottom,
         }),
     };
@@ -152,11 +159,11 @@ fn inner_display_grid(
         add_header(flags, &cells, &mut grid);
     }
 
-    for cell in cells {
-        grid.add(cell);
-    }
-
-    if flags.layout == Layout::Grid {
+    let num_blocks = flags.blocks.0.len();
+    if flags.layout == Layout::Grid && num_blocks > 1 {
+        output += &grid_with_blocks(&cells, num_blocks, grid, term_width);
+    } else if flags.layout == Layout::Grid {
+        cells.into_iter().for_each(|cell| grid.add(cell));
         if let Some(tw) = term_width {
             if let Some(gridded_output) = grid.fit_into_width(tw) {
                 output += &gridded_output.to_string();
@@ -170,7 +177,8 @@ fn inner_display_grid(
             output += &grid.fit_into_columns(1).to_string();
         }
     } else {
-        output += &grid.fit_into_columns(flags.blocks.0.len()).to_string();
+        cells.into_iter().for_each(|cell| grid.add(cell));
+        output += &grid.fit_into_columns(num_blocks).to_string();
     }
 
     let should_display_folder_path = should_display_folder_path(depth, metas);
@@ -201,6 +209,70 @@ fn inner_display_grid(
     }
 
     output
+}
+
+/// Lay out entries of several blocks in a grid, keeping the blocks of an entry together.
+///
+/// `cells` holds `num_blocks` cells per entry. The blocks are aligned within each grid column.
+fn grid_with_blocks(
+    cells: &[Cell],
+    num_blocks: usize,
+    mut grid: Grid,
+    term_width: Option<usize>,
+) -> String {
+    let entries: Vec<&[Cell]> = cells.chunks(num_blocks).collect();
+    let entry_width = |widths: &[usize]| widths.iter().sum::<usize>() + num_blocks - 1;
+
+    // widths of the blocks in each grid column
+    let column_widths = |columns: usize| -> Vec<Vec<usize>> {
+        entries
+            .chunks(entries.len().div_ceil(columns))
+            .map(|column| {
+                (0..num_blocks)
+                    .map(|i| column.iter().map(|e| e[i].width).max().unwrap_or(0))
+                    .collect()
+            })
+            .collect()
+    };
+
+    let Some(narrowest) = entries
+        .iter()
+        .map(|e| entry_width(&e.iter().map(|c| c.width).collect::<Vec<_>>()))
+        .min()
+    else {
+        return String::new();
+    };
+
+    let term_width = term_width.unwrap_or(0);
+    let max_columns = ((term_width + GRID_GAP) / (narrowest + GRID_GAP)).min(entries.len());
+    let columns = (2..=max_columns)
+        .rev()
+        .find(|&columns| {
+            let widths = column_widths(columns);
+            let gaps = GRID_GAP * (widths.len() - 1);
+            widths.iter().map(|w| entry_width(w)).sum::<usize>() + gaps <= term_width
+        })
+        .unwrap_or(1);
+
+    let rows = entries.len().div_ceil(columns);
+    let widths = column_widths(columns);
+    for (index, entry) in entries.iter().enumerate() {
+        let mut contents = String::new();
+        let mut width = 0;
+        for (i, block) in entry.iter().enumerate() {
+            contents += &block.contents;
+            width += block.width;
+            // the grid itself pads the last block
+            if i + 1 < num_blocks {
+                let padding = widths[index / rows][i] - block.width + 1;
+                contents += &" ".repeat(padding);
+                width += padding;
+            }
+        }
+        grid.add(Cell { contents, width });
+    }
+
+    grid.fit_into_columns(columns).to_string()
 }
 
 fn add_header(flags: &Flags, cells: &[Cell], grid: &mut Grid) {
@@ -924,6 +996,53 @@ mod tests {
         assert!(output.contains("Name"));
         assert!(output.contains("INode"));
         assert!(output.contains("Links"));
+    }
+
+    fn blocks_grid(entries: &[[&str; 2]], term_width: Option<usize>) -> String {
+        let cells: Vec<Cell> = entries
+            .iter()
+            .flatten()
+            .map(|s| Cell {
+                width: get_visible_width(s, false),
+                contents: s.to_string(),
+            })
+            .collect();
+        let grid = Grid::new(GridOptions {
+            filling: Filling::Spaces(GRID_GAP),
+            direction: Direction::TopToBottom,
+        });
+        grid_with_blocks(&cells, 2, grid, term_width)
+            .lines()
+            .map(|line| format!("{}\n", line.trim_end()))
+            .collect()
+    }
+
+    #[test]
+    fn test_grid_with_blocks_aligns_blocks_per_column() {
+        let entries = [
+            ["a.yml", "3 KB"],
+            ["changes.md", "8 KB"],
+            ["\u{1b}[34mci\u{1b}[39m", "160 B"],
+            ["lib.rs", "1 KB"],
+        ];
+        let two_columns = "a.yml      3 KB  \u{1b}[34mci\u{1b}[39m     160 B\n\
+                           changes.md 8 KB  lib.rs 1 KB\n";
+
+        // 15 for the first column, 2 for the gap and 12 for the second column
+        assert_eq!(blocks_grid(&entries, Some(29)), two_columns);
+
+        let one_column = "a.yml      3 KB\n\
+                          changes.md 8 KB\n\
+                          \u{1b}[34mci\u{1b}[39m         160 B\n\
+                          lib.rs     1 KB\n";
+        assert_eq!(blocks_grid(&entries, Some(28)), one_column);
+        assert_eq!(blocks_grid(&entries, Some(3)), one_column);
+        assert_eq!(blocks_grid(&entries, None), one_column);
+    }
+
+    #[test]
+    fn test_grid_with_blocks_without_entries() {
+        assert_eq!(blocks_grid(&[], Some(80)), "");
     }
 
     #[test]

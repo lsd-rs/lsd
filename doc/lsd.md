@@ -77,6 +77,9 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `-1`, `--oneline`
 : Display one entry per line
 
+`--grid`
+: Display entries in a grid, even with multiple blocks (`--blocks`, `-l`, `-s`, `-i`) or when the output is not a terminal. Overrides an earlier `--oneline` or `--tree`
+
 `-R`, `--recursive`
 : Recurse into directories
 

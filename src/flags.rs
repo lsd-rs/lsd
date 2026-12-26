@@ -67,6 +67,8 @@ pub struct Flags {
     pub icons: Icons,
     pub ignore_globs: IgnoreGlobs,
     pub layout: Layout,
+    /// Whether `--grid` was given, which keeps the grid when the output is not a terminal.
+    pub force_grid: bool,
     #[cfg(unix)]
     pub numeric_uid_gid: bool,
     pub no_symlink: NoSymlink,
@@ -101,6 +103,7 @@ impl Flags {
             display,
             system_protected,
             layout: Layout::configure_from(cli, config),
+            force_grid: cli.grid,
             #[cfg(unix)]
             numeric_uid_gid: cli.numeric_uid_gid,
             size: SizeFlag::configure_from(cli, config),

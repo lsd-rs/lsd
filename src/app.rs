@@ -62,6 +62,10 @@ pub struct Cli {
     #[arg(short = '1', long)]
     pub oneline: bool,
 
+    /// Display entries in a grid, even with multiple blocks or when the output is not a terminal
+    #[arg(long, overrides_with_all = ["oneline", "tree"])]
+    pub grid: bool,
+
     /// Recurse into directories
     #[arg(short = 'R', long, conflicts_with = "tree")]
     pub recursive: bool,
