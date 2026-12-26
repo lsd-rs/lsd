@@ -54,7 +54,8 @@ impl Date {
                 DateFlag::Iso => {
                     // 365.2425 * 24 * 60 * 60 = 31556952 seconds per year
                     // 15778476 seconds are 6 months
-                    if *val > Local::now() - Duration::seconds(15_778_476) {
+                    let now = Local::now();
+                    if *val > now - Duration::seconds(15_778_476) && *val <= now {
                         val.format("%m-%d %R").to_string()
                     } else {
                         val.format("%F").to_string()
@@ -387,6 +388,28 @@ mod test {
         );
 
         fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn test_iso_format_future() {
+        let colors = Colors::new(ThemeOption::Default);
+        let flags = Flags {
+            date: DateFlag::Iso,
+            ..Default::default()
+        };
+
+        #[allow(deprecated)]
+        for offset in [Duration::seconds(60), Duration::days(400)] {
+            let future_date = Local::now() + offset;
+            let date = Date::Date(future_date);
+            assert_eq!(
+                future_date
+                    .format("%F")
+                    .to_string()
+                    .with(Color::AnsiValue(40)),
+                date.render(&colors, &flags)
+            );
+        }
     }
 
     #[test]
