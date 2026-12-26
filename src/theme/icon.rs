@@ -103,7 +103,7 @@ impl ByType {
             file: "\u{1f4c4}".into(),
             pipe: "\u{1f4e9}".into(),
             socket: "\u{1f4ec}".into(),
-            executable: "\u{1f3d7} ".into(),
+            executable: "\u{1f3d7}\u{fe0f}".into(),
             symlink_dir: "\u{1f5c2}".into(),
             symlink_file: "\u{1f516}".into(),
             device_char: "\u{1f5a8}".into(),
@@ -798,6 +798,15 @@ filetype:
         let def = IconTheme::default();
         let yaml = Theme::with_yaml(partial_default_yaml()).unwrap();
         check_partial_yaml(&def, &yaml);
+    }
+
+    #[test]
+    fn test_unicode_executable_icon_uses_emoji_presentation() {
+        use unicode_width::UnicodeWidthStr;
+
+        let icon = IconTheme::unicode().filetype.executable;
+        assert_eq!(icon, "\u{1f3d7}\u{fe0f}");
+        assert_eq!(icon.width(), 2);
     }
 
     #[test]
