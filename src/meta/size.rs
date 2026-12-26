@@ -19,17 +19,40 @@ pub enum Unit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Size {
     bytes: u64,
+    device: Option<(u64, u64)>,
 }
 
 impl From<&Metadata> for Size {
     fn from(meta: &Metadata) -> Self {
-        Self { bytes: meta.len() }
+        let bytes = meta.len();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+            let file_type = meta.file_type();
+            if file_type.is_char_device() || file_type.is_block_device() {
+                let rdev = meta.rdev();
+                return Self {
+                    bytes,
+                    device: Some((libc::major(rdev) as u64, libc::minor(rdev) as u64)),
+                };
+            }
+        }
+
+        Self {
+            bytes,
+            device: None,
+        }
     }
 }
 
 impl Size {
     pub fn new(bytes: u64) -> Self {
-        Self { bytes }
+        Self {
+            bytes,
+            device: None,
+        }
     }
 
     #[cfg(unix)]
@@ -89,8 +112,6 @@ impl Size {
         val_alignment: Option<usize>,
     ) -> ColoredString {
         let val_content = self.render_value(colors, flags);
-        let unit_content = self.render_unit(colors, flags);
-
         let left_pad = if let Some(align) = val_alignment {
             " ".repeat(align - val_content.content().len())
         } else {
@@ -101,10 +122,12 @@ impl Size {
             ColoredString::new(Colors::default_style(), left_pad),
             val_content,
         ];
-        if flags.size == SizeFlag::Default {
-            strings.push(ColoredString::new(Colors::default_style(), " ".into()));
+        if self.device.is_none() {
+            if flags.size == SizeFlag::Default {
+                strings.push(ColoredString::new(Colors::default_style(), " ".into()));
+            }
+            strings.push(self.render_unit(colors, flags));
         }
-        strings.push(unit_content);
 
         let res = strings
             .into_iter()
@@ -135,6 +158,10 @@ impl Size {
     }
 
     pub fn value_string(&self, flags: &Flags) -> String {
+        if let Some((major, minor)) = self.device {
+            return format!("{major}, {minor}");
+        }
+
         let unit = self.get_unit(flags);
 
         match unit {
@@ -153,6 +180,10 @@ impl Size {
     }
 
     pub fn unit_string(&self, flags: &Flags) -> String {
+        if self.device.is_some() {
+            return String::new();
+        }
+
         let unit = self.get_unit(flags);
 
         match flags.size {
@@ -383,5 +414,29 @@ mod test {
 
         assert_eq!(size.render(&colors, &flags, Some(2)).to_string(), "42K");
         assert_eq!(size.render(&colors, &flags, Some(3)).to_string(), " 42K");
+    }
+
+    #[test]
+    fn render_device_numbers_without_size_unit() {
+        let size = Size {
+            bytes: 0,
+            device: Some((10, 235)),
+        };
+        let colors = Colors::new(ThemeOption::NoColor);
+
+        for size_flag in [SizeFlag::Default, SizeFlag::Short, SizeFlag::Bytes] {
+            let flags = Flags {
+                size: size_flag,
+                ..Default::default()
+            };
+            assert_eq!(size.value_string(&flags), "10, 235");
+            assert_eq!(size.unit_string(&flags), "");
+        }
+
+        let flags = Flags::default();
+        assert_eq!(
+            size.render(&colors, &flags, Some(8)).to_string(),
+            " 10, 235"
+        );
     }
 }

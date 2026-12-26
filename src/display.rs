@@ -885,6 +885,35 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn test_device_size_shows_major_minor() {
+        use std::os::unix::fs::MetadataExt;
+
+        let path = Path::new("/dev/null");
+        let dev = std::fs::metadata(path).unwrap().rdev();
+        let expected = format!("{}, {}", libc::major(dev), libc::minor(dev));
+        let meta = Meta::from_path(path, false, PermissionFlag::Rwx).unwrap();
+        let cli = Cli::try_parse_from(["lsd", "-l", "--blocks", "size,name"]).unwrap();
+        let flags = Flags::configure_from(&cli, &Config::with_none()).unwrap();
+        let output = grid(
+            &[meta],
+            &flags,
+            &Colors::new(color::ThemeOption::NoColor),
+            &Icons::new(false, IconOption::Never, FlagTheme::Fancy, " ".to_string()),
+            &GitTheme::new(),
+        );
+
+        assert!(
+            output.starts_with(&expected),
+            "expected device numbers {expected:?}, got {output:?}"
+        );
+        assert!(
+            !output.contains("0 B"),
+            "output should not show a byte size: {output:?}"
+        );
+    }
+
     #[test]
     fn test_grid_all_block_headers() {
         let argv = [
