@@ -272,7 +272,8 @@ fn grid_with_blocks(
         grid.add(Cell { contents, width });
     }
 
-    grid.fit_into_columns(columns).to_string()
+    // Rounding up the row count can leave the last candidate column empty.
+    grid.fit_into_columns(widths.len()).to_string()
 }
 
 fn add_header(flags: &Flags, cells: &[Cell], grid: &mut Grid) {
@@ -998,7 +999,7 @@ mod tests {
         assert!(output.contains("Links"));
     }
 
-    fn blocks_grid(entries: &[[&str; 2]], term_width: Option<usize>) -> String {
+    fn raw_blocks_grid(entries: &[[&str; 2]], term_width: Option<usize>) -> String {
         let cells: Vec<Cell> = entries
             .iter()
             .flatten()
@@ -1012,6 +1013,10 @@ mod tests {
             direction: Direction::TopToBottom,
         });
         grid_with_blocks(&cells, 2, grid, term_width)
+    }
+
+    fn blocks_grid(entries: &[[&str; 2]], term_width: Option<usize>) -> String {
+        raw_blocks_grid(entries, term_width)
             .lines()
             .map(|line| format!("{}\n", line.trim_end()))
             .collect()
@@ -1038,6 +1043,24 @@ mod tests {
         assert_eq!(blocks_grid(&entries, Some(28)), one_column);
         assert_eq!(blocks_grid(&entries, Some(3)), one_column);
         assert_eq!(blocks_grid(&entries, None), one_column);
+    }
+
+    #[test]
+    fn test_grid_with_blocks_does_not_pad_an_empty_column() {
+        let entries = [
+            ["a", "1"],
+            ["bb", "1"],
+            ["cc", "1"],
+            ["dd", "1"],
+            ["eeee", "1"],
+        ];
+        let output = raw_blocks_grid(&entries, Some(18));
+        assert_eq!(output.lines().count(), 2);
+        assert!(
+            output
+                .lines()
+                .all(|line| get_visible_width(line, false) <= 18)
+        );
     }
 
     #[test]
