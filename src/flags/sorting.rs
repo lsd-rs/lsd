@@ -39,8 +39,12 @@ impl Sorting {
 pub enum SortColumn {
     None,
     Extension,
+    #[serde(rename = "Extension")]
+    ExtensionCaseSensitive,
     #[default]
     Name,
+    #[serde(rename = "Name")]
+    NameCaseSensitive,
     Time,
     Size,
     Version,
@@ -57,12 +61,16 @@ impl Configurable<Self> for SortColumn {
 
         if cli.namesort || sort == Some("name") {
             Some(Self::Name)
+        } else if sort == Some("Name") {
+            Some(Self::NameCaseSensitive)
         } else if cli.timesort || sort == Some("time") {
             Some(Self::Time)
         } else if cli.sizesort || sort == Some("size") {
             Some(Self::Size)
         } else if cli.extensionsort || sort == Some("extension") {
             Some(Self::Extension)
+        } else if sort == Some("Extension") {
+            Some(Self::ExtensionCaseSensitive)
         } else if cli.versionsort || sort == Some("version") {
             Some(Self::Version)
         } else if cli.gitsort || sort == Some("git") {

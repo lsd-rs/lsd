@@ -19,6 +19,12 @@ pub fn assemble_sorters(flags: &Flags) -> Vec<(SortOrder, SortFn)> {
 
     match flags.sorting.column {
         SortColumn::Name => sorters.push((flags.sorting.order, by_name)),
+        SortColumn::NameCaseSensitive => {
+            sorters.push((flags.sorting.order, by_name_case_sensitive))
+        }
+        SortColumn::ExtensionCaseSensitive => {
+            sorters.push((flags.sorting.order, by_extension_case_sensitive))
+        }
         SortColumn::Size => sorters.push((flags.sorting.order, by_size)),
         SortColumn::Time => sorters.push((flags.sorting.order, by_date)),
         SortColumn::Version => sorters.push((flags.sorting.order, by_version)),
@@ -61,6 +67,10 @@ fn by_name(a: &Meta, b: &Meta) -> Ordering {
     a.name.cmp(&b.name)
 }
 
+fn by_name_case_sensitive(a: &Meta, b: &Meta) -> Ordering {
+    a.name.name.cmp(&b.name.name)
+}
+
 fn by_date(a: &Meta, b: &Meta) -> Ordering {
     b.date.cmp(&a.date).then(a.name.cmp(&b.name))
 }
@@ -71,6 +81,13 @@ fn by_version(a: &Meta, b: &Meta) -> Ordering {
 
 fn by_extension(a: &Meta, b: &Meta) -> Ordering {
     compare_extensions(&a.name, &b.name)
+}
+
+fn by_extension_case_sensitive(a: &Meta, b: &Meta) -> Ordering {
+    a.name
+        .extension()
+        .cmp(&b.name.extension())
+        .then_with(|| by_name_case_sensitive(a, b))
 }
 
 fn compare_extensions(a: &Name, b: &Name) -> Ordering {

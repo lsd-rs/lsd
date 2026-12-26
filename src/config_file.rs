@@ -322,7 +322,8 @@ size: default
 # == Sorting ==
 sorting:
   # Specify what to sort by.
-  # Possible values: extension, name, time, size, version
+  # Possible values: extension, Extension, name, Name, time, size, version
+  # Name and Extension compare filenames case-sensitively.
   column: name
   # Whether to reverse the sorting.
   # Possible values: false, true

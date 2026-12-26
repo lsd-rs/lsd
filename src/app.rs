@@ -126,11 +126,11 @@ pub struct Cli {
     #[arg(short = 'v', long)]
     pub versionsort: bool,
 
-    /// Sort by TYPE instead of the configured default (name, unless configured otherwise)
+    /// Sort by TYPE instead of the configured default. Name and Extension compare filenames case-sensitively.
     #[arg(
         long,
         value_name = "TYPE",
-        value_parser = ["name", "size", "time", "version", "extension", "git", "none"],
+        value_parser = ["name", "Name", "size", "time", "version", "extension", "Extension", "git", "none"],
         overrides_with_all = ["namesort", "timesort", "sizesort", "extensionsort", "versionsort", "gitsort", "no_sort"]
     )]
     pub sort: Option<String>,

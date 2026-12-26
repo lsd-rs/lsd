@@ -547,6 +547,36 @@ fn test_show_folder_of_symlink_for_long_multi() {
 }
 
 #[test]
+fn test_case_sensitive_sort_columns() {
+    let dir = tempdir();
+    for file in ["Zoo.rs", "apple.rs", "berry.RS"] {
+        dir.child(file).touch().unwrap();
+    }
+
+    for (column, expected) in [
+        ("name", ["apple.rs", "berry.RS", "Zoo.rs"]),
+        ("Name", ["Zoo.rs", "apple.rs", "berry.RS"]),
+        ("extension", ["berry.RS", "apple.rs", "Zoo.rs"]),
+        ("Extension", ["berry.RS", "Zoo.rs", "apple.rs"]),
+    ] {
+        for reverse in [false, true] {
+            let mut command = cmd();
+            command.args(["--ignore-config", "--sort", column]);
+            let mut names = expected;
+            if reverse {
+                command.arg("--reverse");
+                names.reverse();
+            }
+            command
+                .arg(dir.path())
+                .assert()
+                .success()
+                .stdout(format!("{}\n", names.join("\n")));
+        }
+    }
+}
+
+#[test]
 fn test_version_sort() {
     let dir = tempdir();
     dir.child("0.3.7").touch().unwrap();
