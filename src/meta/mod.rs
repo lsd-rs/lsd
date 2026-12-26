@@ -202,7 +202,7 @@ impl Meta {
         Ok((Some(content), exit_code))
     }
 
-    pub fn calculate_total_size(&mut self) {
+    pub fn calculate_total_size(&mut self, dereference: bool) {
         if self.size.is_none() {
             return;
         }
@@ -219,7 +219,7 @@ impl Meta {
                         continue;
                     }
 
-                    x.calculate_total_size();
+                    x.calculate_total_size(dereference);
                     size_accumulated += match &x.size {
                         Some(size) => size.get_bytes(),
                         None => 0,
@@ -228,13 +228,20 @@ impl Meta {
                 self.size = Some(Size::new(size_accumulated));
             } else {
                 // possibility that 'depth' limited the recursion in 'recurse_into'
-                self.size = Some(Size::new(Meta::calculate_total_file_size(&self.path)));
+                self.size = Some(Size::new(Meta::calculate_total_file_size(
+                    &self.path,
+                    dereference,
+                )));
             }
         }
     }
 
-    fn calculate_total_file_size(path: &Path) -> u64 {
-        let metadata = path_metadata(path);
+    fn calculate_total_file_size(path: &Path, dereference: bool) -> u64 {
+        let metadata = if dereference {
+            path.metadata()
+        } else {
+            path_metadata(path)
+        };
         let metadata = match metadata {
             Ok(meta) => meta,
             Err(err) => {
@@ -263,7 +270,7 @@ impl Meta {
                         continue;
                     }
                 };
-                size += Meta::calculate_total_file_size(&path);
+                size += Meta::calculate_total_file_size(&path, false);
             }
             size
         } else {
@@ -493,7 +500,7 @@ mod tests {
         let path_file = dir.path().join("100B-text.txt");
         File::create(&path_file).expect("failed to create file");
 
-        assert!(Meta::calculate_total_file_size(path_file.as_path()) == 0);
+        assert!(Meta::calculate_total_file_size(path_file.as_path(), false) == 0);
     }
 
     #[test]
@@ -513,7 +520,7 @@ mod tests {
             .flush()
             .expect("failed to write all bytes to file");
 
-        assert!(Meta::calculate_total_file_size(path_file.as_path()) == 100);
+        assert!(Meta::calculate_total_file_size(path_file.as_path(), false) == 100);
     }
 
     #[cfg(windows)]
@@ -677,6 +684,27 @@ mod tests {
                 "({display:?}, sys={system_protected}, hidden={is_hidden}, is_sys={is_system})"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_calculate_total_size_dereferenced_dir_symlink() {
+        let dir = tempdir().expect("failed to create temp dir");
+        let target = dir.path().join("target");
+        std::fs::create_dir(&target).expect("failed to create target dir");
+        std::fs::write(target.join("file"), vec![0u8; 4096]).expect("failed to create target file");
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).expect("failed to create symlink");
+
+        let mut link_meta = Meta::from_path(&link, true, PermissionFlag::Disable).unwrap();
+        link_meta.calculate_total_size(true);
+        let mut target_meta = Meta::from_path(&target, true, PermissionFlag::Disable).unwrap();
+        target_meta.calculate_total_size(true);
+
+        let link_size = link_meta.size.expect("link has size").get_bytes();
+        let target_size = target_meta.size.expect("target has size").get_bytes();
+        assert_ne!(link_size, 0);
+        assert_eq!(link_size, target_size);
     }
 
     #[test]
