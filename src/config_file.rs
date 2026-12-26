@@ -322,7 +322,7 @@ size: default
 # == Sorting ==
 sorting:
   # Specify what to sort by.
-  # Possible values: extension, name, time, size, version
+  # Possible values: extension, name, time, size, version, git, none
   column: name
   # Whether to reverse the sorting.
   # Possible values: false, true
@@ -388,6 +388,15 @@ mod tests {
     use crate::flags::layout::Layout;
     use crate::flags::size::SizeFlag;
     use crate::flags::sorting::{DirGrouping, SortColumn};
+
+    #[test]
+    fn test_read_sort_column_git() {
+        // same spelling as `--sort git`, plus the older `git-status`
+        for value in ["git", "git-status"] {
+            let c = Config::from_yaml(&format!("sorting:\n  column: {value}")).unwrap();
+            assert_eq!(Some(SortColumn::GitStatus), c.sorting.unwrap().column);
+        }
+    }
 
     #[test]
     fn test_read_default() {

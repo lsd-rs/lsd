@@ -44,6 +44,7 @@ pub enum SortColumn {
     Time,
     Size,
     Version,
+    #[serde(alias = "git")]
     GitStatus,
 }
 
