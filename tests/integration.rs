@@ -16,6 +16,34 @@ fn test_runs_okay() {
     cmd().assert().success();
 }
 
+#[test]
+fn test_grid_keeps_blocks_of_an_entry_together() {
+    let dir = tempdir();
+    for name in ["a", "bb", "ccc"] {
+        dir.child(name).write_str(name).unwrap();
+    }
+
+    for (args, expected) in [
+        (
+            &["--grid", "--blocks", "name,size"][..],
+            "a 1 B  bb 2 B  ccc 3 B\n",
+        ),
+        (&["--grid"][..], "a  bb  ccc\n"),
+        (
+            &["--blocks", "name,size"][..],
+            "a   1 B\nbb  2 B\nccc 3 B\n",
+        ),
+    ] {
+        cmd()
+            .arg("--ignore-config")
+            .args(args)
+            .arg(dir.path())
+            .assert()
+            .success()
+            .stdout(predicate::eq(expected));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn test_numeric_owner_and_group_in_long_listing() {

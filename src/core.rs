@@ -75,8 +75,8 @@ impl Core {
         // Most of the programs does not handle correctly the ansi colors
         // or require a raw output (like the `wc` command).
         if !tty_available {
-            // we should not overwrite the tree layout
-            if flags.layout != Layout::Tree {
+            // we should not overwrite the tree layout or an explicit `--grid`
+            if flags.layout != Layout::Tree && !flags.force_grid {
                 flags.layout = Layout::OneLine;
             }
 

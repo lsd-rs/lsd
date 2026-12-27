@@ -31,11 +31,13 @@ impl Configurable<Layout> for Layout {
 
     /// Get a potential `Layout` variant from [Cli].
     ///
-    /// Keep the tree layout when requested. Otherwise, use one line per entry
+    /// Keep the tree or grid layout when requested. Otherwise, use one line per entry
     /// when displaying multiple columns so each column stays with its file.
     fn from_cli(cli: &Cli) -> Option<Self> {
         if cli.tree {
             Some(Self::Tree)
+        } else if cli.grid {
+            Some(Self::Grid)
         } else if cli.long || cli.oneline || cli.inode || cli.context || cli.blocks.len() > 1 {
             Some(Self::OneLine)
         } else {
@@ -96,6 +98,33 @@ mod test {
         let argv = ["lsd", "--blocks", "permission,name"];
         let cli = Cli::try_parse_from(argv).unwrap();
         assert_eq!(Some(Layout::OneLine), Layout::from_cli(&cli));
+    }
+
+    #[test]
+    fn test_from_cli_grid_keeps_grid_with_multiple_columns() {
+        for argv in [
+            vec!["lsd", "--grid"],
+            vec!["lsd", "--grid", "--blocks", "size,name"],
+            vec!["lsd", "--grid", "--long"],
+            vec!["lsd", "--grid", "--inode"],
+            vec!["lsd", "--grid", "--allocated-size"],
+        ] {
+            let cli = Cli::try_parse_from(&argv).unwrap();
+            assert_eq!(Some(Layout::Grid), Layout::from_cli(&cli), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn test_from_cli_last_layout_flag_wins() {
+        for (argv, expected) in [
+            (["lsd", "--oneline", "--grid"], Layout::Grid),
+            (["lsd", "--grid", "--oneline"], Layout::OneLine),
+            (["lsd", "--tree", "--grid"], Layout::Grid),
+            (["lsd", "--grid", "--tree"], Layout::Tree),
+        ] {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            assert_eq!(Some(expected), Layout::from_cli(&cli), "{argv:?}");
+        }
     }
 
     #[test]
