@@ -22,10 +22,10 @@
 > The current newest release is: [v1.2.0](https://github.com/lsd-rs/lsd/tree/v1.2.0)
 
 # LSD (LSDeluxe)
-[![license](http://img.shields.io/badge/license-Apache%20v2-blue.svg)](https://raw.githubusercontent.com/lsd-rs/lsd/master/LICENSE)
+[![license](http://img.shields.io/badge/license-Apache%20v2-blue.svg)](./LICENSE)
 [![Latest version](https://img.shields.io/crates/v/lsd.svg)](https://crates.io/crates/lsd)
 [![build](https://github.com/lsd-rs/lsd/workflows/CICD/badge.svg)](https://github.com/lsd-rs/lsd/actions)
-[![codecov](https://codecov.io/gh/lsd-rs/lsd/branch/master/graph/badge.svg)](https://codecov.io/gh/lsd-rs/lsd)
+[![codecov](https://codecov.io/gh/lsd-rs/lsd/branch/main/graph/badge.svg)](https://codecov.io/gh/lsd-rs/lsd)
 [![versions](https://img.shields.io/repology/repositories/lsd)](https://repology.org/project/lsd/versions)
 
 ![lsd sample output](https://raw.githubusercontent.com/lsd-rs/lsd/assets/screen_lsd.png)
