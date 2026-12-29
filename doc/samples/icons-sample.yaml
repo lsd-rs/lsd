@@ -92,6 +92,7 @@ name:
   .fennelrc:                 # Default = 
   fstab:                     # Default = 
   .fastboot:                 # Default = 
+  gemfile:                   # Default = 
   .gitattributes:              # Default = 
   # .gitconfig:                # Default = 
   .gitcredentials:             # Default = 
@@ -117,6 +118,7 @@ name:
   gulpfile:                  # Default = 
   gulpfile:                  # Default = 
   gulpfile:                  # Default = 
+  guardfile:                 # Default = 
   heroku:                    # Default = 
   hidden:                    # Default = 
   home:                      # Default = 
@@ -157,6 +159,7 @@ name:
   license:                   # Default = 
   localized:                 # Default = 
   lsb:                       # Default = 
+  .localized:                # Default = 
   .lynxrc:                   # Default = 
   .mailcap: 󰇰                 # Default = 󰇰
   mail: 󰇰                     # Default = 󰇰
@@ -188,6 +191,7 @@ name:
   node_modules:              # Default = 
   .node_repl_history:        # Default = 
   npmignore:                 # Default = 
+  .npmignore:                # Default = 
   .npm:                      # Default = 
   nvim:                      # Default = 
   obj:                       # Default = 
@@ -201,6 +205,7 @@ name:
   pkgbuild:                  # Default = 
   .pki:                      # Default = 
   portage:                   # Default = 
+  procfile:                  # Default = 
   profile:                   # Default = 
   .profile:                  # Default = 
   public:                    # Default = 
@@ -208,6 +213,7 @@ name:
   pyproject:                 # Default = 
   .python_history:           # Default = 
   .pypirc:                   # Default = 
+  rakefile:                  # Default = 
   rc:                        # Default = 
   readme:                    # Default = 
   .release:                  # Default = 
@@ -215,6 +221,9 @@ name:
   robots: 󰚩                   # Default = 󰚩
   root: 󰉐                     # Default = 󰉐
   rubydoc:                   # Default = 
+  .rspec:                    # Default = 
+  .rspec_parallel:           # Default = 
+  .rspec_status:             # Default = 
   runtime: 󰌠                  # Default = 󰌠
   .rustup:                   # Default = 
   rustfmt:                   # Default = 

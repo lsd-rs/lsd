@@ -220,6 +220,32 @@ mod test {
     }
 
     #[test]
+    fn get_icon_for_whole_file_names() {
+        let tmp_dir = tempdir().expect("failed to create temp dir");
+        let icons = Icons::new(false, IconOption::Always, FlagTheme::Fancy, " ".to_string());
+
+        for (file_name, file_icon) in [
+            ("Gemfile", "\u{e21e}"),
+            ("Guardfile", "\u{e21e}"),
+            ("Procfile", "\u{e21e}"),
+            ("Rakefile", "\u{e21e}"),
+            (".rspec", "\u{e21e}"),
+            (".rspec_parallel", "\u{e21e}"),
+            (".rspec_status", "\u{e21e}"),
+            (".npmignore", "\u{e71e}"),
+            (".localized", "\u{f179}"),
+        ] {
+            let file_path = tmp_dir.path().join(file_name);
+            File::create(&file_path).expect("failed to create file");
+            let meta = Meta::from_path(&file_path, false, PermissionFlag::Rwx).unwrap();
+
+            let icon_str = icons.get(&meta.name);
+
+            assert_eq!(icon_str, format!("{file_icon} "), "{file_name}");
+        }
+    }
+
+    #[test]
     fn get_icon_by_extension() {
         let tmp_dir = tempdir().expect("failed to create temp dir");
 
