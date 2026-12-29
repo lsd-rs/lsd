@@ -18,13 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v1
+        id: toolchain
         with:
           toolchain: ${{ env.RUST_MIN_SRV }}
           components: rustfmt, clippy
           rustflags: ""
       - run: cargo fmt --all -- --check
       - run: cargo clippy --tests --locked -- -D warnings
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
       - run: cargo check --locked --features clap/deprecated
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
 
   min_version:
     name: MinSRV
