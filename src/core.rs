@@ -1,7 +1,8 @@
 use crate::color::Colors;
 use crate::display;
 use crate::flags::{
-    ColorOption, Display, Flags, HyperlinkOption, Layout, Literal, SortOrder, ThemeOption,
+    ColorOption, Display, Flags, HyperlinkOption, Layout, Literal, SortColumn, SortOrder,
+    ThemeOption,
 };
 use crate::git::GitCache;
 use crate::icon::Icons;
@@ -157,8 +158,10 @@ impl Core {
                 meta_list.push(meta);
             };
         }
-        // Only calculate the total size of a directory if it will be displayed
-        if self.flags.total_size.0 && self.flags.blocks.displays_size() {
+        // Only walk directories when their totals are needed for display or sorting.
+        if self.flags.total_size.0
+            && (self.flags.blocks.displays_size() || self.flags.sorting.column == SortColumn::Size)
+        {
             for meta in &mut meta_list.iter_mut() {
                 meta.calculate_total_size();
             }
