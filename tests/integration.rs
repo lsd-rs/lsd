@@ -582,6 +582,32 @@ fn test_version_sort_overwrite_by_timesort() {
         .stdout(predicate::str::is_match("11\n2\n$").unwrap());
 }
 
+#[cfg(not(feature = "no-git"))]
+#[test]
+fn test_git_sort_without_git_column() {
+    let dir = tempdir();
+    dir.child("staged").touch().unwrap();
+    dir.child("untracked").touch().unwrap();
+
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("staged")).unwrap();
+    index.write().unwrap();
+
+    cmd()
+        .args(["--ignore-config", "--sort", "git"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout("untracked\nstaged\n");
+    cmd()
+        .args(["--ignore-config", "-G", "--reverse"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout("staged\nuntracked\n");
+}
+
 #[test]
 fn test_version_sort_overwrite_by_sizesort() {
     use std::fs::File;

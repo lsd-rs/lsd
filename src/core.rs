@@ -1,7 +1,8 @@
 use crate::color::Colors;
 use crate::display;
 use crate::flags::{
-    ColorOption, Display, Flags, HyperlinkOption, Layout, Literal, SortOrder, ThemeOption,
+    ColorOption, Display, Flags, HyperlinkOption, Layout, Literal, SortColumn, SortOrder,
+    ThemeOption,
 };
 use crate::git::GitCache;
 use crate::icon::Icons;
@@ -130,7 +131,9 @@ impl Core {
                     }
                 };
 
-            let cache = if self.flags.blocks.0.contains(&Block::GitStatus) {
+            let cache = if self.flags.sorting.column == SortColumn::GitStatus
+                || self.flags.blocks.0.contains(&Block::GitStatus)
+            {
                 Some(GitCache::new(&path))
             } else {
                 None
