@@ -60,6 +60,23 @@ pub struct Meta {
     pub git_status: Option<GitFileStatus>,
 }
 
+/// Tells directories apart, no matter which path or symlink leads to them.
+#[cfg(unix)]
+type DirectoryId = (u64, u64);
+#[cfg(not(unix))]
+type DirectoryId = PathBuf;
+
+#[cfg(unix)]
+fn directory_id(path: &Path) -> io::Result<DirectoryId> {
+    use std::os::unix::fs::MetadataExt;
+    path.metadata().map(|m| (m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn directory_id(path: &Path) -> io::Result<DirectoryId> {
+    path.canonicalize()
+}
+
 impl Meta {
     fn should_skip_entry(
         display: Display,
@@ -82,6 +99,18 @@ impl Meta {
         flags: &Flags,
         cache: Option<&GitCache>,
     ) -> io::Result<(Option<Vec<Meta>>, ExitCode)> {
+        self.recurse_into_below(&[], depth, flags, cache)
+    }
+
+    /// `ancestors` identifies the directories being listed above this one. They are
+    /// only tracked when following symlinks, which can lead back to one of them.
+    fn recurse_into_below(
+        &self,
+        ancestors: &[DirectoryId],
+        depth: usize,
+        flags: &Flags,
+        cache: Option<&GitCache>,
+    ) -> io::Result<(Option<Vec<Meta>>, ExitCode)> {
         if depth == 0 {
             return Ok((None, ExitCode::OK));
         }
@@ -98,6 +127,20 @@ impl Meta {
                 }
             }
             _ => return Ok((None, ExitCode::OK)),
+        }
+
+        let mut ancestors = ancestors.to_vec();
+        if flags.dereference.0 {
+            if let Ok(id) = directory_id(&self.path) {
+                if ancestors.contains(&id) {
+                    print_error!(
+                        "{}: not listing already-listed directory.",
+                        self.path.display()
+                    );
+                    return Ok((None, ExitCode::MinorIssue));
+                }
+                ancestors.push(id);
+            }
         }
 
         let entries = match self.path.read_dir() {
@@ -180,7 +223,7 @@ impl Meta {
 
             // check dereferencing
             if flags.dereference.0 || !matches!(entry_meta.file_type, FileType::SymLink { .. }) {
-                match entry_meta.recurse_into(depth - 1, flags, cache) {
+                match entry_meta.recurse_into_below(&ancestors, depth - 1, flags, cache) {
                     Ok((content, rec_exit_code)) => {
                         entry_meta.content = content;
                         exit_code.set_if_greater(rec_exit_code);

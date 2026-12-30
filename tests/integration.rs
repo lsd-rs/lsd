@@ -786,6 +786,43 @@ fn test_tree_dereference() {
         );
 }
 
+#[cfg(unix)]
+#[test]
+fn test_dereference_stops_at_symlink_loop() {
+    let tmp = tempdir();
+    tmp.child("one.d/samplefile").touch().unwrap();
+    fs::symlink("..", tmp.path().join("one.d/up")).unwrap();
+    // Not a loop, so both ways to this directory are listed
+    tmp.child("two.d/other").touch().unwrap();
+    fs::symlink("../two.d", tmp.path().join("one.d/two")).unwrap();
+
+    cmd()
+        .arg("--ignore-config")
+        .arg("--tree")
+        .arg("-L")
+        .arg(tmp.path())
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "one.d/up: not listing already-listed directory",
+        ))
+        .stdout(
+            predicate::str::is_match(
+                "├── one.d\n│   ├── samplefile\n│   ├── two\n│   │   └── other\n│   └── up\n└── two.d\n    └── other\n$",
+            )
+            .unwrap(),
+        );
+
+    cmd()
+        .arg("--ignore-config")
+        .arg("-R")
+        .arg("-L")
+        .arg(tmp.path())
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("samplefile").count(1));
+}
+
 fn cmd() -> Command {
     Command::new(assert_cmd::cargo_bin!())
 }
