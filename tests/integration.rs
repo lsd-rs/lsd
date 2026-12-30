@@ -273,6 +273,25 @@ fn test_list_inode_with_long_ok() {
         .success();
 }
 
+#[test]
+fn test_sort_by_total_size_without_size_column() {
+    let dir = tempdir();
+    dir.child("folder/child").write_str("contents").unwrap();
+    // The file is larger than the directory entry but smaller than its total.
+    let size = dir.child("folder").path().metadata().unwrap().len();
+    std::fs::File::create(dir.child("file").path())
+        .unwrap()
+        .set_len(size + 1)
+        .unwrap();
+
+    cmd()
+        .args(["--ignore-config", "-1S", "--total-size"])
+        .arg(dir.path())
+        .assert()
+        .success()
+        .stdout("folder\nfile\n");
+}
+
 #[cfg(unix)]
 #[test]
 fn test_allocated_size() {
