@@ -106,7 +106,7 @@ size: default
 # == Sorting ==
 sorting:
   # Specify what to sort by.
-  # Possible values: extension, name, time, size, version
+  # Possible values: extension, name, time, size, version, git-status, none
   column: name
   # Whether to reverse the sorting.
   # Possible values: false, true
