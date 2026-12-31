@@ -148,11 +148,11 @@ lsd is a ls command with a lot of pretty colours and some other stuff to enrich 
 `--size <size>...`
 : How to display size [default: default]  [possible values: default, short, bytes]
 
-`--sort <WORD>...`
-: Sort by WORD instead of the configured default (name, unless configured otherwise) [possible values: name, size, time, version, extension, git]
+`--sort <TYPE>`
+: Sort by TYPE instead of the configured default (name, unless configured otherwise) [possible values: name, size, time, version, extension, git, none]
 
 `-U`, `--no-sort`
-: Do not sort. List entries in directory order
+: Do not sort. List entries in directory order. Same as `--sort none`.
 
 `-Z` `--context`
 : Display SELinux or SMACK security context
