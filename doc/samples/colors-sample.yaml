@@ -26,6 +26,7 @@ links:
   valid: 13                     # Default = 13
   invalid: 245                  # Default = 245
 tree-edge: 245                  # Default = 245
+# file-type-indicator: 15       # Optional override for the long-listing file type indicator column (default: unset, uses LS_COLORS)
 git-status:
   default: 245                  # Default = 245
   unmodified: 245               # Default = 245

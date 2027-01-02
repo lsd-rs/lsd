@@ -300,6 +300,17 @@ impl Colors {
         }
     }
 
+    pub fn colorize_file_type_indicator<S: Into<String>>(
+        &self,
+        input: S,
+        elem: &Elem,
+    ) -> ColoredString {
+        match self.theme.as_ref().and_then(|t| t.file_type_indicator) {
+            Some(color) => ContentStyle::default().with(color).apply(input.into()),
+            None => self.colorize(input, elem),
+        }
+    }
+
     pub fn default_style() -> ContentStyle {
         ContentStyle::default()
     }
@@ -486,6 +497,110 @@ mod tests {
             Some(ColorTheme::default_dark()),
         );
     }
+
+    #[test]
+    fn test_colorize_file_type_indicator_override_and_fallback() {
+        use super::Elem;
+        use crossterm::style::{Color, Stylize};
+        use lscolors::LsColors;
+
+        let lscolors = LsColors::from_string("di=01;34:fi=00;33");
+
+        // Override takes precedence over both theme defaults and LS_COLORS.
+        let mut override_theme = ColorTheme::default_dark();
+        override_theme.file_type_indicator = Some(Color::AnsiValue(15));
+        let colors = Colors {
+            theme: Some(override_theme),
+            lscolors: Some(lscolors.clone()),
+            default_date_color: Color::Blue,
+            timestamp_colors: Vec::new(),
+        };
+        assert_eq!(
+            colors.colorize_file_type_indicator('d', &Elem::Dir { uid: false }),
+            "d".to_string().with(Color::AnsiValue(15)),
+        );
+        assert_eq!(
+            colors.colorize_file_type_indicator(
+                '.',
+                &Elem::File {
+                    exec: false,
+                    uid: false,
+                }
+            ),
+            ".".to_string().with(Color::AnsiValue(15)),
+        );
+
+        // When unset, LS_COLORS is used as before.
+        let colors_with_ls = Colors {
+            theme: Some(ColorTheme::default_dark()),
+            lscolors: Some(lscolors),
+            default_date_color: Color::Blue,
+            timestamp_colors: Vec::new(),
+        };
+        assert_eq!(
+            colors_with_ls.colorize_file_type_indicator('d', &Elem::Dir { uid: false }),
+            "d".to_string().with(Color::DarkBlue).bold(),
+        );
+
+        // When unset and LS_COLORS is disabled, theme file_type color is used.
+        let colors_no_ls = Colors::new(ThemeOption::NoLscolors);
+        assert_eq!(
+            colors_no_ls.colorize_file_type_indicator('d', &Elem::Dir { uid: false }),
+            "d".to_string().with(Color::AnsiValue(33)),
+        );
+
+        // NoColor leaves indicator unstyled.
+        let no_color = Colors::new(ThemeOption::NoColor);
+        assert_eq!(
+            no_color.colorize_file_type_indicator('d', &Elem::Dir { uid: false }),
+            crossterm::style::ContentStyle::default().apply("d".to_string()),
+        );
+    }
+
+    #[test]
+    fn test_file_type_render_with_indicator_override() {
+        use crate::meta::FileType;
+        use crossterm::style::{Color, Stylize};
+        use lscolors::LsColors;
+
+        let override_color = Color::AnsiValue(15);
+        let theme: ColorTheme = serde_yaml::from_str("file-type-indicator: 15").unwrap();
+        let colors = Colors {
+            theme: Some(theme),
+            lscolors: Some(LsColors::from_string("di=01;34:fi=00;33:ln=01;36")),
+            default_date_color: Color::Blue,
+            timestamp_colors: Vec::new(),
+        };
+
+        for (file_type, symbol) in [
+            (
+                FileType::File {
+                    uid: false,
+                    exec: false,
+                },
+                ".",
+            ),
+            (
+                FileType::File {
+                    uid: false,
+                    exec: true,
+                },
+                ".",
+            ),
+            (FileType::Directory { uid: false }, "d"),
+            (FileType::Pipe, "|"),
+            (FileType::SymLink { is_dir: false }, "l"),
+            (FileType::BlockDevice, "b"),
+            (FileType::CharDevice, "c"),
+            (FileType::Socket, "s"),
+            (FileType::Special, "?"),
+        ] {
+            assert_eq!(
+                symbol.to_string().with(override_color),
+                file_type.render(&colors)
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -559,6 +674,7 @@ mod elem {
                 invalid: Color::AnsiValue(245), // Grey
             },
             tree_edge: Color::AnsiValue(245), // Grey
+            file_type_indicator: None,
             git_status: Default::default(),
         }
     }

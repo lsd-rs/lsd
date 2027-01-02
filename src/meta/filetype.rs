@@ -92,16 +92,17 @@ impl FileType {
 
 impl FileType {
     pub fn render(self, colors: &Colors) -> ColoredString {
-        match self {
-            FileType::File { exec, .. } => colors.colorize('.', &Elem::File { exec, uid: false }),
-            FileType::Directory { .. } => colors.colorize('d', &Elem::Dir { uid: false }),
-            FileType::Pipe => colors.colorize('|', &Elem::Pipe),
-            FileType::SymLink { .. } => colors.colorize('l', &Elem::SymLink),
-            FileType::BlockDevice => colors.colorize('b', &Elem::BlockDevice),
-            FileType::CharDevice => colors.colorize('c', &Elem::CharDevice),
-            FileType::Socket => colors.colorize('s', &Elem::Socket),
-            FileType::Special => colors.colorize('?', &Elem::Special),
-        }
+        let (ch, elem) = match self {
+            FileType::File { exec, .. } => ('.', Elem::File { exec, uid: false }),
+            FileType::Directory { .. } => ('d', Elem::Dir { uid: false }),
+            FileType::Pipe => ('|', Elem::Pipe),
+            FileType::SymLink { .. } => ('l', Elem::SymLink),
+            FileType::BlockDevice => ('b', Elem::BlockDevice),
+            FileType::CharDevice => ('c', Elem::CharDevice),
+            FileType::Socket => ('s', Elem::Socket),
+            FileType::Special => ('?', Elem::Special),
+        };
+        colors.colorize_file_type_indicator(ch, &elem)
     }
 }
 
