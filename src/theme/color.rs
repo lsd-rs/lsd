@@ -105,6 +105,8 @@ pub struct ColorTheme {
     pub inode: INode,
     #[serde(deserialize_with = "deserialize_color")]
     pub tree_edge: Color,
+    #[serde(deserialize_with = "deserialize_option_color")]
+    pub file_type_indicator: Option<Color>,
     pub links: Links,
     pub git_status: GitStatus,
 
@@ -459,6 +461,7 @@ impl ColorTheme {
             inode: INode::default(),
             links: Links::default(),
             tree_edge: Color::AnsiValue(245), // Grey
+            file_type_indicator: None,
             git_status: Default::default(),
         }
     }
@@ -573,5 +576,26 @@ permission:
         use crossterm::style::Color;
         theme.permission.read = Color::AnsiValue(130);
         assert_eq!(empty_theme, theme);
+    }
+
+    #[test]
+    fn test_file_type_indicator_theme_parsing() {
+        use crossterm::style::Color;
+
+        let ansi: ColorTheme = Theme::with_yaml("file-type-indicator: 15").unwrap();
+        assert_eq!(ansi.file_type_indicator, Some(Color::AnsiValue(15)));
+
+        let null_val: ColorTheme = Theme::with_yaml("file-type-indicator: null").unwrap();
+        assert_eq!(null_val.file_type_indicator, None);
+
+        let hex: ColorTheme = Theme::with_yaml("file-type-indicator: \"#ffffff\"").unwrap();
+        assert_eq!(
+            hex.file_type_indicator,
+            Some(Color::Rgb {
+                r: 255,
+                g: 255,
+                b: 255
+            })
+        );
     }
 }
